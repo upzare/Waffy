@@ -1,6 +1,6 @@
 import Browser from "webextension-polyfill";
 import type { Runtime } from "webextension-polyfill";
-import { EXTENSION_VERSION, X_VERSION_URL } from "@/config";
+import { EXTENSION_VERSION, WEBSITE_URL, X_VERSION_URL } from "@/config";
 import { ACTIONS, restrictLocalStorageAccess } from "@/lib/helper";
 import { WRITING } from "./writing";
 import {
@@ -18,7 +18,13 @@ import { capture } from "./background/capture";
 import { fetchWebSearch } from "./background/search";
 import { getToolsOverlayState, registerToolsOverlayListeners } from "./background/tools-overlay";
 import { relayWriting } from "./background/writing";
-import { initClient, initSettings, migrateAppSettings } from "./client";
+import {
+  initClient,
+  initSettings,
+  migrateAppSettings,
+  parseAppSettings,
+  POSTHOG_DISTINCT_ID_KEY,
+} from "./client";
 
 const webRequests = new Map<string, AbortController>();
 
@@ -43,12 +49,34 @@ const releaseNotesAvailable = async () => {
   }
 };
 
+const syncUninstallFeedbackUrl = () =>
+  navigator.locks
+    .request("uninstall-feedback-url", async () => {
+      const storage = await Browser.storage.local.get(["settings", POSTHOG_DISTINCT_ID_KEY]);
+      const { settings } = parseAppSettings(storage);
+      const distinctId = storage[POSTHOG_DISTINCT_ID_KEY];
+      const url = new URL("/extension/feedback", WEBSITE_URL);
+      url.searchParams.set("version", EXTENSION_VERSION);
+      if (settings.analytics && typeof distinctId === "string" && distinctId) {
+        url.searchParams.set("id", distinctId);
+      }
+      await Browser.runtime.setUninstallURL(url.href);
+    })
+    .catch((error) => console.error("Could not set the uninstall feedback URL:", error));
+
 void restrictLocalStorageAccess().catch(() =>
   console.error("Could not restrict extension storage access.")
 );
 registerAutomationListeners();
 registerContextMenuListeners();
 registerToolsOverlayListeners();
+
+Browser.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && (changes.settings || changes[POSTHOG_DISTINCT_ID_KEY])) {
+    void syncUninstallFeedbackUrl();
+  }
+});
+void syncUninstallFeedbackUrl();
 
 Browser.runtime.onMessage.addListener((request: any, sender: Runtime.MessageSender) => {
   switch (request.action) {

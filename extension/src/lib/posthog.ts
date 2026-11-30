@@ -1,5 +1,6 @@
 import { PostHog } from "posthog-js/dist/module.no-external";
-import { getAppSettings } from "./client";
+import Browser from "webextension-polyfill";
+import { getAppSettings, POSTHOG_DISTINCT_ID_KEY } from "./client";
 import { LanguageModelUsage } from "ai";
 
 const TOKEN = import.meta.env.POSTHOG_PROJECT_TOKEN;
@@ -23,6 +24,13 @@ export const initAnalytics = async () => {
       disable_external_dependency_loading: true,
       persistence: "localStorage",
       autocapture: false,
+      loaded: (client) => {
+        const distinctId = client.get_distinct_id();
+        if (!distinctId) return;
+        void Browser.storage.local
+          .set({ [POSTHOG_DISTINCT_ID_KEY]: distinctId })
+          .catch((error) => console.error("Could not save the PostHog distinct ID:", error));
+      },
     });
   }
 };
