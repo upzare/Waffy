@@ -5,6 +5,7 @@ import { applySettingsMigrations, type StoredSettings } from "./migrations";
 import type { ApiKeys, AppSettings, CustomApiConfig, Settings, StageId } from "@/types";
 
 const SETTINGS_LOCK = "app-settings";
+export const POSTHOG_DISTINCT_ID_KEY = "ph_distinctId";
 
 export const initClient = async () => {
   const localStorage = await Browser.storage.local.get("client");
