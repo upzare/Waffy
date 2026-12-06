@@ -1,6 +1,6 @@
 import { useRef, useState, type ChangeEvent } from "react";
 import { Download, Upload } from "lucide-react";
-import toast from "react-hot-toast";
+import { useSettingsErrors } from "../notices";
 import {
   Dialog,
   DialogClose,
@@ -41,12 +41,13 @@ interface SkillsSectionProps {
 
 const disabled = "disabled:cursor-not-allowed disabled:opacity-40";
 
-function downloadSkill(skill: StoredSkill) {
+function downloadSkill(skill: StoredSkill, reportErrors: ReturnType<typeof useSettingsErrors>) {
   const file = skill.originalFile;
   if (!file) {
-    toast.error("Reimport this skill to download the original file.");
+    reportErrors("skill-download", ["Reimport this skill to download the original file."]);
     return;
   }
+  reportErrors("skill-download");
   const blob = base64ToBlob(file.base64, "text/markdown;charset=utf-8");
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
@@ -57,6 +58,7 @@ function downloadSkill(skill: StoredSkill) {
 }
 
 export default function SkillsSection({ skills, loadError, saving, onStage }: SkillsSectionProps) {
+  const reportErrors = useSettingsErrors();
   const fileInput = useRef<HTMLInputElement>(null);
   const [dialog, setDialog] = useState<SkillDialog | null>(null);
   const [readingFile, setReadingFile] = useState(false);
@@ -75,8 +77,9 @@ export default function SkillsSection({ skills, loadError, saving, onStage }: Sk
     const file = event.currentTarget.files?.[0];
     event.currentTarget.value = "";
     if (!file || busy) return;
+    reportErrors("skill-import");
     if (file.size > MAX_SKILL_FILE_BYTES) {
-      toast.error(SKILL_FILE_SIZE_ERROR);
+      reportErrors("skill-import", [SKILL_FILE_SIZE_ERROR]);
       return;
     }
 
@@ -87,7 +90,9 @@ export default function SkillsSection({ skills, loadError, saving, onStage }: Sk
       const originalFile = { name: file.name, base64: bytesToBase64(bytes) };
       setDialog({ kind: "import", skill: { ...definition, originalFile } });
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Couldn't read the skill file.");
+      reportErrors("skill-import", [
+        error instanceof Error ? error.message : "Couldn't read the skill file.",
+      ]);
     } finally {
       setReadingFile(false);
     }
@@ -121,11 +126,7 @@ export default function SkillsSection({ skills, loadError, saving, onStage }: Sk
           </button>
         </div>
 
-        {loadError ? (
-          <p role="alert" className={panelSubtitle}>
-            {loadError}
-          </p>
-        ) : !skills ? (
+        {loadError ? null : !skills ? (
           <p role="status" className={panelSubtitle}>
             Loading skills…
           </p>
@@ -241,7 +242,7 @@ export default function SkillsSection({ skills, loadError, saving, onStage }: Sk
                       type="button"
                       className={`${secondaryButton} ${disabled} mr-auto gap-2`}
                       disabled={busy}
-                      onClick={() => downloadSkill(managedSkill)}
+                      onClick={() => downloadSkill(managedSkill, reportErrors)}
                     >
                       <Download size={15} aria-hidden />
                       Download

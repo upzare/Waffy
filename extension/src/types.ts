@@ -1,3 +1,5 @@
+import type { ComputerCommandLog } from "@/lib/computer/command-log";
+
 export interface Conversation {
   id: string;
   title: string;
@@ -62,7 +64,7 @@ export interface HistorySidebarProps {
   locked?: boolean;
 }
 
-export type MessageMode = "base" | "search" | "research" | "automate";
+export type MessageMode = "base" | "search" | "research" | "automate" | "computer";
 
 export interface PageSource {
   mention: string;
@@ -105,6 +107,7 @@ export interface Message {
     files?: FileFormat[];
     task?: string;
     taskStatus?: string;
+    computer?: ComputerCommandLog[];
   };
   mode?: MessageMode;
   aborted?: boolean;
@@ -155,7 +158,7 @@ export type FeatureFlags = Pick<
 export type ProviderId =
   "openai" | "anthropic" | "google" | "xai" | "groq" | "openrouter" | "browser-ai" | "custom";
 
-export type StageId = "base" | "search" | "research" | "t1" | "t2" | "t3" | "step";
+export type StageId = "base" | "search" | "research" | "computer" | "t1" | "t2" | "t3" | "step";
 
 export interface ModelConfig {
   provider: ProviderId;

@@ -2,11 +2,10 @@ import type { Tabs } from "webextension-polyfill";
 import Browser from "webextension-polyfill";
 import { ACTIONS, isInaccessiblePage } from "@/lib/helper";
 import type { PageSource, SkillMention } from "@/types";
-import { findSlashCommand } from "./slash-commands";
+import { findSlashCommand, SLASH_MARKUP_PATTERN } from "./slash-commands";
 import { SKILL_MARKUP_PATTERN, skillMentionSpan } from "./skill-mentions";
 import { decodeLiteralText, encodeLiteralCharacter } from "./literal-text";
 
-export const SLASH_MARKUP = "/[__display__](__id__)";
 export const PAGE_MARKUP = "@[__display__](tab:__id__)";
 export const MUTED_PAGE_MARKUP = "@[__display__](muted:__id__)";
 
@@ -17,7 +16,6 @@ export const MENTION_CHIP_MUTED_CLASS =
   "rounded-sm bg-white/12 [box-decoration-break:clone] [-webkit-box-decoration-break:clone] text-transparent";
 export const MENTION_CHIP_BUBBLE_CLASS = `${MENTION_CHIP_CLASS} text-white`;
 
-const SLASH_MARKUP_PATTERN = /\/\[([^\]]+)\]\((search|research|automate)\)/gi;
 const PAGE_MARKUP_PATTERN = /@\[([^\]]+)\]\(tab:(\d+)\)/g;
 const MUTED_MARKUP_PATTERN = /@\[([^\]]+)\]\(muted:([^)]+)\)/g;
 

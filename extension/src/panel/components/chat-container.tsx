@@ -5,6 +5,7 @@ import RenderResponse from "./render-response";
 import TaggedPrompt from "./tagged-prompt";
 import { storedCommandOffset } from "../utils/slash-commands";
 import { useStickyScroll } from "../hooks/use-sticky-scroll";
+import { computerCommandsPath } from "@/lib/computer/protocol";
 import type { ChatContainerProps, FileFormat, Message } from "../../types";
 
 const MESSAGE_ESTIMATE_PX = 140;
@@ -244,6 +245,11 @@ const ChatContainer: React.FC<ChatContainerProps> = ({
                           ) : (
                             <RenderResponse
                               content={msg.content.text}
+                              computerCommandsUrl={
+                                conversationId && msg.content.computer?.length
+                                  ? computerCommandsPath(conversationId, msg.id)
+                                  : undefined
+                              }
                               isInitial={isStreamingMessage && streaming === "response"}
                               isExecuting={isStreamingMessage && streaming === "execution"}
                               isOutput={isStreamingMessage && streaming === "output"}

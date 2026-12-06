@@ -12,6 +12,7 @@ import {
 import { withSkillInstructions } from "./messages";
 import { createToolExecutor } from "./tools/execute";
 import { MEMORY_TOOLS } from "./tools/memory";
+import { createComputerToolSession, type ComputerCommandTracker } from "@/lib/computer/tools";
 import { getFeatureFlags } from "@/lib/features";
 import { getMcpProviders, openMcpTurn } from "@/lib/mcp/turn";
 import { aiObservability } from "@/lib/posthog";
@@ -26,6 +27,7 @@ interface StreamResponseOptions {
   toolsContext?: Record<string, object>;
   onToolActivity?: (label: string | null) => void;
   onMcpUnavailable?: (message: string) => void;
+  computerCommandTracker?: ComputerCommandTracker;
 }
 
 export type StageEvent =
@@ -46,6 +48,7 @@ export async function* streamResponse({
   toolsContext,
   onToolActivity,
   onMcpUnavailable,
+  computerCommandTracker,
 }: StreamResponseOptions): AsyncGenerator<StageEvent> {
   abortSignal.throwIfAborted();
   const config = MODES[mode];
@@ -53,7 +56,6 @@ export async function* streamResponse({
   const flags = getFeatureFlags(settings.settings);
   const builtInTools = resolveBuiltInTools(config, flags);
   const memoryEnabled = access.memory && flags.featureMemory;
-  const automation = mode === "t2";
   const stageConfig = getStageConfig(settings.settings.models, mode);
   const model = await resolveModel(stageConfig, settings.apiKeys, settings.settings.customApi);
   const browserSessions =
@@ -64,6 +66,9 @@ export async function* streamResponse({
       onToolStart: onToolActivity,
     })
     : undefined;
+  const computer =
+    mode === "computer" ? createComputerToolSession(abortSignal, computerCommandTracker) : undefined;
+  const automation = mode === "t2";
 
   try {
     const memoryInstructions = automation ? EXECUTION_MEMORY_INSTRUCTIONS : MEMORY_INSTRUCTIONS;
@@ -81,7 +86,7 @@ export async function* streamResponse({
     const toolStepLimit = mcp || memoryEnabled ? MAX_SDK_TOOL_STEPS : 1;
     const stepLimit = stepCountIs(toolStepLimit + 1);
     const executeTools = createToolExecutor({
-      handlers: config.handlers,
+      handlers: computer?.handlers ?? config.handlers,
       automation,
       browserAI: stageConfig.provider === "browser-ai",
       mcp,
@@ -174,6 +179,7 @@ export async function* streamResponse({
       await executeTools(pendingCalls, transcript);
     }
   } finally {
+    computer?.close();
     browserSessions?.close();
     await mcp?.close();
   }

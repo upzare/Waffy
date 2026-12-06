@@ -1,0 +1,10 @@
+{
+  "release": "0.3.0-261202-b033dc7",
+  "kernelSha256": "afc466ff6a95373c20806ca3f78def37481f80556c396cddfec0cf6cd9e80fae",
+  "debian": {
+    "name": "Debian 13.7",
+    "file": "debian.erofs",
+    "size": 77791232,
+    "sha256": "3287d779063081d036e1e616ef0b41c601736ad46ad778ad048644a26eaa7450"
+  }
+}

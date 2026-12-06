@@ -1,5 +1,7 @@
 import Dexie, { liveQuery, type EntityTable } from "dexie";
 import type { Conversation, Message, StoredSkill } from "@/types";
+import { interruptComputerCommandLog, type ComputerCommandLog } from "./computer/command-log";
+import type { ComputerCommandTarget } from "./computer/protocol";
 
 export interface StoredMemory {
   id: string;
@@ -44,9 +46,68 @@ export function createConversation(id: string): Promise<string> {
 }
 
 export function updateConversationMessages(id: string, messages: Message[]): Promise<number> {
-  return db.conversations.update(id, {
-    messages,
-    timestamp: new Date(),
+  const timestamp = new Date();
+  if (!messages.some(({ mode, content }) => mode === "computer" || content.computer?.length)) {
+    return db.conversations.update(id, { messages, timestamp });
+  }
+
+  return db.conversations
+    .where("id")
+    .equals(id)
+    .modify((conversation) => {
+      // The VM host writes command output independently of the streaming reply.
+      const stored = new Map(
+        conversation.messages.map(({ id, content }) => [id, content.computer])
+      );
+      conversation.messages = messages.map((message) => {
+        const saved = stored.get(message.id);
+        const pending = message.content.computer;
+        // An explicit empty array clears the commands when the user retries a reply.
+        if (!saved?.length || pending?.length === 0) return message;
+        const ids = new Set(saved.map(({ job }) => job.id));
+        return {
+          ...message,
+          content: {
+            ...message.content,
+            computer: [...saved, ...(pending ?? []).filter(({ job }) => !ids.has(job.id))],
+          },
+        };
+      });
+      conversation.timestamp = timestamp;
+    });
+}
+
+export function saveComputerCommandLog(
+  { conversationId, messageId }: ComputerCommandTarget,
+  command: ComputerCommandLog,
+  append = false
+): Promise<number> {
+  return db.conversations
+    .where("id")
+    .equals(conversationId)
+    .modify(({ messages }) => {
+      const content = messages.find(({ id }) => id === messageId)?.content;
+      if (!content) return false;
+      const commands = content.computer ?? [];
+      const index = commands.findIndex(({ job }) => job.id === command.job.id);
+      if (append) {
+        if (index < 0) content.computer = [...commands, command];
+      } else {
+        if (index < 0) return false;
+        commands[index] = command;
+      }
+    });
+}
+
+export function interruptSavedComputerCommands() {
+  return db.conversations.toCollection().modify(({ messages }) => {
+    let changed = false;
+    for (const { content } of messages) {
+      for (const command of content.computer ?? []) {
+        if (interruptComputerCommandLog(command)) changed = true;
+      }
+    }
+    if (!changed) return false;
   });
 }
 

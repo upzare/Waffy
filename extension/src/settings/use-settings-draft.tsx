@@ -23,6 +23,7 @@ import {
 } from "@/lib/skills/storage";
 import { equalJson } from "@/lib/utils";
 import type { ApiKeys, AppSettings, Settings, StoredSkill } from "@/types";
+import type { SettingsNotice } from "./notices";
 
 interface SettingsDraft {
   saved: AppSettings;
@@ -122,6 +123,7 @@ export function useSettingsDraft() {
   const [state, setState] = useState<SettingsDraft | null>(null);
   const [loadError, setLoadError] = useState("");
   const [skillLoadError, setSkillLoadError] = useState("");
+  const [saveErrors, setSaveErrors] = useState<SettingsNotice[]>([]);
   const [saving, setSaving] = useState(false);
   const savePending = useRef(false);
 
@@ -271,16 +273,17 @@ export function useSettingsDraft() {
     if (!state || !hasChanges || savePending.current) return;
     savePending.current = true;
     setSaving(true);
+    setSaveErrors([]);
 
     const appSave =
       appChanged && base && payload
         ? updateAppSettings((latest) => {
-          const edited = rebaseAppDraft(base, payload, latest);
-          const updates: Partial<AppSettings> = {};
-          if (!equalJson(latest.settings, edited.settings)) updates.settings = edited.settings;
-          if (!equalJson(latest.apiKeys, edited.apiKeys)) updates.apiKeys = edited.apiKeys;
-          return updates;
-        })
+            const edited = rebaseAppDraft(base, payload, latest);
+            const updates: Partial<AppSettings> = {};
+            if (!equalJson(latest.settings, edited.settings)) updates.settings = edited.settings;
+            if (!equalJson(latest.apiKeys, edited.apiKeys)) updates.apiKeys = edited.apiKeys;
+            return updates;
+          })
         : undefined;
     const skillSave = state.pendingSkills.size ? applySkillChanges(state.pendingSkills) : undefined;
     const [app, skillsResult, ...serverResults] = await Promise.allSettled([
@@ -318,20 +321,40 @@ export function useSettingsDraft() {
     savePending.current = false;
     setSaving(false);
 
+    const errors: SettingsNotice[] = [];
     if (app.status === "rejected") {
       console.error("Error saving settings:", app.reason);
-      toast.error("Failed to save settings");
+      errors.push({
+        id: "save-settings",
+        kind: "error",
+        message: errorMessage(app.reason, "Failed to save settings."),
+      });
     } else if (saved) {
-      void Browser.runtime.sendMessage({ action: ACTIONS.reloadPanel }).catch(() => { });
+      void Browser.runtime.sendMessage({ action: ACTIONS.reloadPanel }).catch(() => {});
     }
-    const serverError = serverResults.find((result) => result.status === "rejected");
-    if (serverError) toast.error(errorMessage(serverError.reason, "Failed to save MCP servers"));
+    const pendingServers = [...state.pendingServers.values()];
+    for (const [index, result] of serverResults.entries()) {
+      if (result.status !== "rejected") continue;
+      const change = pendingServers[index];
+      const name = (change.draft ?? change.original)?.server.name;
+      errors.push({
+        id: `save-server-${index}`,
+        kind: "error",
+        message: errorMessage(
+          result.reason,
+          name ? `Failed to save ${name}.` : "Failed to save an MCP server."
+        ),
+      });
+    }
     if (skillsResult.status === "rejected") {
-      toast.error(errorMessage(skillsResult.reason, "Failed to save skills"));
+      errors.push({
+        id: "save-skills",
+        kind: "error",
+        message: errorMessage(skillsResult.reason, "Failed to save skills."),
+      });
     }
-    if (app.status === "fulfilled" && skillsResult.status === "fulfilled" && !serverError) {
-      toast.success("Changes saved");
-    }
+    setSaveErrors(errors);
+    if (!errors.length) toast.success("Changes saved");
   };
 
   const visibleServers = new Map<string, McpServerDraft>(state?.servers);
@@ -349,22 +372,35 @@ export function useSettingsDraft() {
   }
 
   return {
+    saved: state?.saved,
     draft: state?.draft,
     loadError,
+    errors: [
+      ...(loadError ? [{ id: "load-settings", kind: "error" as const, message: loadError }] : []),
+      ...(skillLoadError
+        ? [{ id: "load-skills", kind: "error" as const, message: skillLoadError }]
+        : []),
+      ...saveErrors.map((notice) => ({
+        ...notice,
+        dismiss: () => setSaveErrors((current) => current.filter(({ id }) => id !== notice.id)),
+      })),
+    ],
     hasChanges,
     saving,
     savedMemoryEnabled: state?.saved.settings.featureMemory ?? false,
     servers: [...visibleServers.values()].sort((a, b) =>
       a.server.name.localeCompare(b.server.name)
     ),
-    skills: visibleSkills && [...visibleSkills.values()].sort((a, b) => a.name.localeCompare(b.name)),
+    skills:
+      visibleSkills && [...visibleSkills.values()].sort((a, b) => a.name.localeCompare(b.name)),
     skillLoadError,
     setSettings: (update: SetStateAction<Settings>) => setDraft("settings", update),
     setApiKeys: (update: SetStateAction<ApiKeys>) => setDraft("apiKeys", update),
     stageServer,
     stageSkill,
     save,
-    cancel: () =>
+    cancel: () => {
+      setSaveErrors([]);
       setState(
         (current) =>
           current && {
@@ -373,7 +409,8 @@ export function useSettingsDraft() {
             pendingServers: new Map(),
             pendingSkills: new Map(),
           }
-      ),
+      );
+    },
     resetDefaults: () => setState((current) => current && { ...current, draft: defaults }),
   };
 }

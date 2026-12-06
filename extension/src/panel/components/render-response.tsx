@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Streamdown } from "streamdown";
+import { defaultRehypePlugins, Streamdown } from "streamdown";
 import { code } from "@streamdown/code";
 import { DropdownSteps } from "../components/dropdown-steps";
 import {
@@ -8,13 +8,22 @@ import {
   CheckCircle2,
   CircleX,
   CirclePause,
+  ExternalLink,
+  Terminal,
   type LucideIcon,
 } from "lucide-react";
 
+import {
+  computerCommandsPage,
+  computerConsolePage,
+  computerDisplayPage,
+  computerPreviewPage,
+} from "@/lib/computer/protocol";
 import type { Message } from "@/types";
 
 interface RenderResponseProps {
   content?: Message["content"]["text"];
+  computerCommandsUrl?: string;
   taskStatus?: string;
   aborted?: boolean;
   isInitial?: boolean;
@@ -31,7 +40,41 @@ type StatusInfo = {
 
 const ACTIVITY_SCROLL_MS = 250;
 
+type RehypeNode = {
+  tagName?: string;
+  properties?: { href?: unknown };
+  children?: (RehypeNode | null | undefined)[];
+};
+
+const computerPages = new Set<string>([
+  computerCommandsPage,
+  computerConsolePage,
+  computerDisplayPage,
+  computerPreviewPage,
+]);
+
+function rehypeComputerLinks() {
+  const extensionRoot = chrome.runtime.getURL("/");
+
+  return function normalize(node: RehypeNode | null | undefined) {
+    if (node?.tagName === "a" && typeof node.properties?.href === "string") {
+      const href = node.properties.href;
+      const url = href.startsWith(extensionRoot) ? URL.parse(href) : null;
+      if (url && computerPages.has(url.pathname)) {
+        node.properties.href = url.pathname + url.search + url.hash;
+      }
+    }
+    node?.children?.forEach(normalize);
+  };
+}
+
 const streamdownPlugins = { code };
+const streamdownRehypePlugins = [
+  defaultRehypePlugins.raw,
+  rehypeComputerLinks,
+  defaultRehypePlugins.sanitize,
+  defaultRehypePlugins.harden,
+];
 const streamdownControls = {
   code: { copy: true, download: false },
   table: false,
@@ -59,6 +102,7 @@ const MarkdownContent = ({
   <Streamdown
     className="wrap-break-word w-full leading-[1.75] text-text-primary"
     plugins={streamdownPlugins}
+    rehypePlugins={streamdownRehypePlugins}
     mode={isAnimating ? "streaming" : "static"}
     isAnimating={isAnimating}
     animated={{ animation: "blurIn", stagger: 0, sep: "char" }}
@@ -103,21 +147,18 @@ const StatusPanel = ({
         </div>
         <ChevronDown
           size={16}
-          className={`text-white transition-transform duration-300 ease-in-out ${
-            expanded ? "rotate-180" : "rotate-0"
-          }`}
+          className={`text-white transition-transform duration-300 ease-in-out ${expanded ? "rotate-180" : "rotate-0"
+            }`}
         />
       </button>
       <div
-        className={`grid transition-[grid-template-rows] duration-300 ease-in-out ${
-          expanded ? "grid-rows-[1fr]" : "grid-rows-[0fr]"
-        }`}
+        className={`grid transition-[grid-template-rows] duration-300 ease-in-out ${expanded ? "grid-rows-[1fr]" : "grid-rows-[0fr]"
+          }`}
       >
         <div className="min-h-0 overflow-hidden" aria-hidden={!expanded}>
           <div
-            className={`transition-opacity duration-300 ease-in-out ${
-              expanded ? "opacity-100" : "opacity-0"
-            }`}
+            className={`transition-opacity duration-300 ease-in-out ${expanded ? "opacity-100" : "opacity-0"
+              }`}
           >
             {children}
           </div>
@@ -179,9 +220,8 @@ const ToolActivityLabel = ({
     <div className="tool-activity-slot relative h-5 min-w-0 flex-1 overflow-hidden">
       <span
         key={displayed}
-        className={`tool-activity-shimmer absolute inset-y-0 left-0 flex items-center text-xs whitespace-nowrap ${
-          phase === "enter" ? "tool-activity-enter" : phase === "exit" ? "tool-activity-exit" : ""
-        }`}
+        className={`tool-activity-shimmer absolute inset-y-0 left-0 flex items-center text-xs whitespace-nowrap ${phase === "enter" ? "tool-activity-enter" : phase === "exit" ? "tool-activity-exit" : ""
+          }`}
       >
         {displayed}
       </span>
@@ -191,6 +231,7 @@ const ToolActivityLabel = ({
 
 const RenderResponse = ({
   content,
+  computerCommandsUrl,
   taskStatus = "",
   aborted = false,
   isInitial = false,
@@ -206,6 +247,21 @@ const RenderResponse = ({
 
   return (
     <div className="w-full">
+      {computerCommandsUrl && (
+        <a
+          href={computerCommandsUrl}
+          target="_blank"
+          rel="noreferrer"
+          aria-label="View Commands"
+          className="mb-3 flex w-full items-center justify-between gap-2 rounded-lg border border-border bg-black/60 p-3 text-xs text-white transition-colors duration-300 hover:bg-black/70 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white/60"
+        >
+          <span className="flex min-w-0 items-center gap-2">
+            <Terminal size={16} className="shrink-0" aria-hidden />
+            View Commands
+          </span>
+          <ExternalLink size={16} className="shrink-0" aria-hidden />
+        </a>
+      )}
       <MarkdownContent isAnimating={isInitial}>{content?.response}</MarkdownContent>
 
       {(Boolean(content?.execution?.length) || isExecuting) && (

@@ -8,7 +8,12 @@ import type { ModelMessage } from "ai";
 import Header from "./components/header";
 import ChatContainer from "./components/chat-container";
 import InputContainer from "./components/input-container";
-import { findSlashCommand, NO_SLASH_COMMAND, storedCommandOffset } from "./utils/slash-commands";
+import {
+  findSlashCommand,
+  NO_SLASH_COMMAND,
+  normalizeStoredComputerCommand,
+  storedCommandOffset,
+} from "./utils/slash-commands";
 import {
   buildPageTaggedPrompt,
   displayToMarkup,
@@ -88,6 +93,7 @@ const STAGE_DISPLAY = {
   base: RESPONSE_DISPLAY,
   search: RESPONSE_DISPLAY,
   research: RESPONSE_DISPLAY,
+  computer: RESPONSE_DISPLAY,
   t1: RESPONSE_DISPLAY,
   t2: { status: "EXECUTING", stream: "execution" },
   t3: { status: "FINALIZING", stream: "output" },
@@ -288,6 +294,8 @@ const App = () => {
   ) => {
     const abortSignal = abortControllerRef.current!.signal;
     abortSignal.throwIfAborted();
+    const conversationId = conversationIdRef.current;
+    const assistantId = `assistant-${messageIdRef.current}`;
     const { status, stream } = STAGE_DISPLAY[mode];
     setStatusText(status);
     setStreaming(stream);
@@ -303,6 +311,18 @@ const App = () => {
         ...options,
         onToolActivity: setToolActivityText,
         onMcpUnavailable: (message) => toast.error(message),
+        computerCommandTracker:
+          mode === "computer" && conversationId
+            ? {
+                target: { conversationId, messageId: assistantId },
+                onCommand(command) {
+                  updateAssistantMessage((msg) => ({
+                    ...msg,
+                    content: { ...msg.content, computer: [...(msg.content.computer ?? []), command] },
+                  }));
+                },
+              }
+            : undefined,
       })) {
         switch (event.type) {
           case "text.stream": {
@@ -672,7 +692,7 @@ const App = () => {
             conversationIdRef.current = id;
           }
           replaceMessages([
-            ...conversationContext,
+            ...(conversationContextOverride ?? messagesRef.current),
             {
               id: `user-${messageId}`,
               content: {
@@ -762,7 +782,12 @@ const App = () => {
         messageId: assistantMessageId.slice("assistant-".length),
         conversationContext: history.slice(0, assistantIndex - 1),
         prepareMessages: () =>
-          updateAssistantMessage((msg) => ({ ...msg, aborted: false, content: {}, mode }), true),
+          updateAssistantMessage((msg) => ({
+            ...msg,
+            aborted: false,
+            content: mode === "computer" ? { computer: [] } : {},
+            mode,
+          }), true),
       });
     } catch (error) {
       showError(error);
@@ -779,15 +804,21 @@ const App = () => {
     if (userIndex < 0) return;
 
     const userMsg = history[userIndex];
+    const conversationId = conversationIdRef.current;
     const promptText = userMsg.content.text?.prompt ?? "";
     const promptFiles = userMsg.content.files ?? [];
     const storedPages = parsePageSources(userMsg.content.pageSources);
     try {
       const tabs = storedPages.length ? await getCurrentWindowTabs() : [];
-      if (generationLockRef.current || messagesRef.current !== history) return;
+      const current = messagesRef.current;
+      if (
+        generationLockRef.current ||
+        conversationIdRef.current !== conversationId ||
+        current[userIndex] !== userMsg
+      ) return;
       const rebound = rebindStoredPages(storedPages, toWindowPages(tabs));
       const restoredFiles = fileFormatsToFiles(promptFiles);
-      replaceMessages(history.slice(0, userIndex));
+      replaceMessages(current.slice(0, userIndex));
       setMessage(
         displayToMarkup(
           promptText,
@@ -846,7 +877,7 @@ const App = () => {
     }
     const conversation = conversations.find((c) => c.id === id);
     if (conversation) {
-      replaceMessages(conversation.messages);
+      replaceMessages(conversation.messages.map(normalizeStoredComputerCommand));
       conversationIdRef.current = id;
       setMessage("");
       setFiles([]);

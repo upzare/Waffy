@@ -23,6 +23,8 @@ interface ModelsSectionProps {
   settings: Settings;
   setSettings: React.Dispatch<React.SetStateAction<Settings>>;
   apiKeys: ApiKeys;
+  browserAIStatus: BrowserAIStatus;
+  setBrowserAIStatus: (status: BrowserAIStatus) => void;
 }
 
 interface StageConfig {
@@ -51,8 +53,8 @@ const STAGE_GROUPS: StageGroup[] = [
         description: "The default model for chat and everything else.",
         recommendation: (
           <>
-            Use the Browser AI model for free. For more advanced reasoning
-            and querying, switch to a cloud model.
+            Use the Browser AI model for free. For more advanced reasoning and querying, switch to a
+            cloud model.
           </>
         ),
       },
@@ -74,6 +76,11 @@ const STAGE_GROUPS: StageGroup[] = [
             for lighter page summaries.
           </>
         ),
+      },
+      {
+        id: "computer",
+        label: "Computer Model",
+        description: "Runs the /computer agent.",
       },
     ],
   },
@@ -112,9 +119,18 @@ const STAGE_GROUPS: StageGroup[] = [
   },
 ];
 
-const ModelsSection: React.FC<ModelsSectionProps> = ({ settings, setSettings, apiKeys }) => {
+export const MODEL_STAGE_LABELS = Object.fromEntries(
+  STAGE_GROUPS.flatMap(({ stages }) => stages.map(({ id, label }) => [id, label]))
+) as Record<StageId, string>;
+
+const ModelsSection: React.FC<ModelsSectionProps> = ({
+  settings,
+  setSettings,
+  apiKeys,
+  browserAIStatus,
+  setBrowserAIStatus,
+}) => {
   const [expandedStages, setExpandedStages] = useState<Partial<Record<StageId, boolean>>>({});
-  const [browserAIStatus, setBrowserAIStatus] = useState<BrowserAIStatus>("unavailable");
 
   const configuredProviders = MODEL_PROVIDERS.filter(({ id }) => {
     if (id === "browser-ai") {
@@ -180,8 +196,9 @@ const ModelsSection: React.FC<ModelsSectionProps> = ({ settings, setSettings, ap
             </span>
             <ChevronDown
               size={16}
-              className={`shrink-0 text-text-muted transition-transform duration-200 ${isExpanded ? "rotate-180" : ""
-                }`}
+              className={`shrink-0 text-text-muted transition-transform duration-200 ${
+                isExpanded ? "rotate-180" : ""
+              }`}
             />
           </div>
         </button>

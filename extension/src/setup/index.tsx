@@ -26,11 +26,18 @@ import {
   type CloudProviderId,
 } from "@/settings/providers";
 import { Switch } from "@/components/ui/switch";
+import { connectComputer } from "@/lib/computer/connection";
+import { saveComputer, validateComputer, type ComputerSettings } from "@/lib/computer/config";
+import { useComputerLimits, useComputerRecord } from "@/lib/computer/hooks";
+import { computerSettingsUrl } from "@/lib/computer/protocol";
+import { ComputeFields, ComputerCard, NetworkFields } from "@/settings/components/computer-fields";
 import type { ApiKeys, ModelConfig, ProviderId, Settings, StageId } from "@/types";
 import FeatureStory from "./feature-story";
 import { initAnalytics } from "@/lib/posthog";
 
-const STEPS = ["Welcome", "Provider", "Connect", "Model", "Finish"] as const;
+const STEPS = ["Welcome", "Provider", "Connect", "Model", "Computer", "Finish"] as const;
+const computerStep = STEPS.indexOf("Computer");
+const finishStep = STEPS.indexOf("Finish");
 
 const BROWSER_AI_STATUS_LABELS: Record<BrowserAIStatus, string> = {
   unsupported: "Unsupported",
@@ -137,6 +144,17 @@ const Onboarding = () => {
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [launchError, setLaunchError] = useState("");
+  const { record, error: computerError } = useComputerRecord();
+  const { limits, error: limitsError } = useComputerLimits();
+  const [computerDraft, setComputerDraft] = useState<Partial<Pick<ComputerSettings, "compute" | "network">>>({});
+  const computer = record ? { ...record.settings, ...computerDraft } : undefined;
+
+  function changeComputer<K extends "compute" | "network">(key: K, patch: Partial<ComputerSettings[K]>) {
+    if (!computer) return;
+    setComputerDraft((current) => ({ ...current, [key]: { ...computer[key], ...patch } }));
+    setSaveError(null);
+  }
 
   useEffect(() => {
     void initAnalytics();
@@ -226,14 +244,15 @@ const Onboarding = () => {
       if (provider === "custom") return customModel.trim().length > 0;
       return model.trim().length > 0;
     }
-    return true;
+    return Boolean(computer && limits && record);
   })();
 
   const finish = async () => {
-    if (!provider || saving) return;
+    if (!provider || !computer || !limits || !record || saving) return;
     setSaving(true);
     setSaveError(null);
     try {
+      const specification = validateComputer(computer, limits);
       const modelId =
         provider === "browser-ai" ? "default" : provider === "custom" ? customModel.trim() : model;
       await updateAppSettings(({ settings, apiKeys }) => {
@@ -259,6 +278,17 @@ const Onboarding = () => {
         }
         return { settings: nextSettings, apiKeys: nextKeys };
       });
+      await saveComputer(specification, record.settings);
+      try {
+        const connection = await connectComputer(() => {});
+        try {
+          await connection.request({ type: "power", action: "start" });
+        } finally {
+          connection.close();
+        }
+      } catch (error) {
+        setLaunchError(error instanceof Error ? error.message : "The computer could not start.");
+      }
       setDone(true);
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : "Could not save setup.");
@@ -269,7 +299,16 @@ const Onboarding = () => {
 
   const goNext = () => {
     if (!canContinue) return;
-    if (step === STEPS.length - 1) {
+    if (step === computerStep && computer && limits) {
+      try {
+        validateComputer(computer, limits);
+        setSaveError(null);
+      } catch (error) {
+        setSaveError(error instanceof Error ? error.message : "Could not save computer settings.");
+        return;
+      }
+    }
+    if (step === finishStep) {
       void finish();
       return;
     }
@@ -295,7 +334,7 @@ const Onboarding = () => {
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-5 py-8 sm:px-8 lg:px-12 lg:py-12">
             <div className="flex min-h-full flex-1 flex-col">
               {done ? (
-                <DoneStep />
+                <DoneStep launchError={launchError} />
               ) : (
                 <>
                   <div className="mb-8 flex gap-1.5" aria-hidden="true">
@@ -346,7 +385,25 @@ const Onboarding = () => {
                       onCustomModel={setCustomModel}
                     />
                   ) : null}
-                  {step === 4 && provider ? (
+                  {step === computerStep ? (
+                    <>
+                      <h2 className="text-3xl font-bold tracking-[-0.04em]">Configure Waffy’s computer</h2>
+                      <p className="mt-2 mb-6 text-sm text-white/55">Choose the resources and network for the Linux computer used by /computer.</p>
+                      {computer ? (
+                        <>
+                          <ComputerCard title="Compute">
+                            <ComputeFields value={computer.compute} limits={limits} advanced={false}
+                              change={(patch) => changeComputer("compute", patch)} />
+                          </ComputerCard>
+                          <ComputerCard title="Connectivity">
+                            <NetworkFields value={computer.network} change={(patch) => changeComputer("network", patch)} />
+                          </ComputerCard>
+                          {(computerError || limitsError) && <p role="alert" className="text-sm text-red">{computerError || limitsError}</p>}
+                        </>
+                      ) : <p role="status" className="text-sm text-white/55">{computerError || "Loading computer settings…"}</p>}
+                    </>
+                  ) : null}
+                  {step === finishStep && provider ? (
                     <FinishStep
                       provider={provider}
                       model={provider === "custom" ? customModel : model}
@@ -362,7 +419,7 @@ const Onboarding = () => {
           {!done ? (
             <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-white/10 bg-[#070807] px-5 py-4 sm:px-8 lg:px-12">
               {step > 0 ? (
-                <button type="button" className={pillSecondary} onClick={() => setStep(step - 1)}>
+                <button type="button" className={pillSecondary} disabled={saving} onClick={() => setStep(step - 1)}>
                   Back
                 </button>
               ) : (
@@ -380,7 +437,7 @@ const Onboarding = () => {
                     ? "Saving…"
                     : step === 0
                       ? "Set up your model"
-                      : step === 4
+                      : step === finishStep
                         ? "Finish setup"
                         : "Continue"}
                 </button>
@@ -894,7 +951,7 @@ const Shortcut = ({ keys }: { keys: string[] }) => (
   </span>
 );
 
-const DoneStep = () => (
+const DoneStep = ({ launchError }: { launchError: string }) => (
   <div className="flex flex-1 flex-col justify-center">
     <p className="font-mono text-[11px] font-medium uppercase tracking-[0.3em] text-[#00ff00]">
       You’re set
@@ -914,6 +971,12 @@ const DoneStep = () => (
       </li>
       <li>You can change models anytime in settings.</li>
     </ul>
+    {launchError && (
+      <div className="mt-5 grid gap-2">
+        <p role="alert" className="text-sm text-red">{launchError}</p>
+        <a href={computerSettingsUrl} className="text-sm text-[#00ff00] underline">Computer Settings</a>
+      </div>
+    )}
     <div className="mt-8 flex flex-wrap gap-3">
       <button type="button" className={pillSecondary} onClick={() => window.close()}>
         Close

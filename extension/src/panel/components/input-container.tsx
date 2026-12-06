@@ -3,7 +3,7 @@ import toast from "react-hot-toast";
 import { CircleStop, File, Globe, Paperclip, Send, X } from "lucide-react";
 import { Mention, MentionsInput, makeTriggerRegex } from "react-mentions-ts";
 import type { InputContainerProps } from "../../types";
-import { getSlashCommands } from "../utils/slash-commands";
+import { getSlashCommands, SLASH_MARKUP } from "../utils/slash-commands";
 import { SKILL_MARKUP } from "../utils/skill-mentions";
 import { LITERAL_TEXT_MARKUP, literalCharacter } from "../utils/literal-text";
 import { useWindowTabs } from "../hooks/use-window-tabs";
@@ -12,7 +12,6 @@ import {
   MENTION_CHIP_MUTED_CLASS,
   MUTED_PAGE_MARKUP,
   PAGE_MARKUP,
-  SLASH_MARKUP,
   type WindowPage,
 } from "../utils/page-mentions";
 

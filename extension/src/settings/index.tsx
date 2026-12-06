@@ -1,7 +1,17 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import ReactDOM from "react-dom/client";
 import { Toaster } from "react-hot-toast";
-import { Brain, Cpu, Info, Key, LifeBuoy, Server, Settings as SettingsIcon, Sparkles } from "lucide-react";
+import {
+  Brain,
+  Cpu,
+  Info,
+  Key,
+  LifeBuoy,
+  Monitor,
+  Server,
+  Settings as SettingsIcon,
+  Sparkles,
+} from "lucide-react";
 import "@fontsource/space-grotesk/latin-400.css";
 import "@fontsource/space-grotesk/latin-500.css";
 import "@fontsource/space-grotesk/latin-600.css";
@@ -18,12 +28,19 @@ import CustomApiSection from "./components/custom-api";
 import McpServersSection from "./components/mcp-servers";
 import SkillsSection from "./components/skills";
 import ModelsSection from "./components/models";
+import ComputerSection from "./components/computer";
 import SupportSection from "./components/support";
 import AboutSection from "./components/about";
 import { panelSubtitle, primaryButton, secondaryButton, thinScroll } from "./styles";
 import { useSettingsDraft } from "./use-settings-draft";
 import { LOGO_URL } from "@/config";
 import { initAnalytics } from "@/lib/posthog";
+import { getBrowserAIStatus, type BrowserAIStatus } from "@/lib/llm/browser-ai";
+import { useComputerConnection, useComputerRecord } from "@/lib/computer/hooks";
+import { equalJson } from "@/lib/utils";
+import { computerNotices } from "./computer-notices";
+import { modelNotices } from "./model-notices";
+import { SettingsErrorReporter, SettingsNotices, type SettingsNotice } from "./notices";
 
 const SECTIONS = [
   {
@@ -33,10 +50,16 @@ const SECTIONS = [
     icon: SettingsIcon,
   },
   {
-    id: "memory",
-    label: "Memory",
-    description: "Turn personalized memory on or off, and review what has been saved.",
-    icon: Brain,
+    id: "computer",
+    label: "Computer",
+    description: "Configure the computer used by Waffy.",
+    icon: Monitor,
+  },
+  {
+    id: "mcp-servers",
+    label: "MCP Servers",
+    description: "Connect third-party MCP servers to use their tools in Waffy.",
+    icon: Server,
   },
   {
     id: "skills",
@@ -45,10 +68,10 @@ const SECTIONS = [
     icon: Sparkles,
   },
   {
-    id: "mcp-servers",
-    label: "MCP Servers",
-    description: "Connect third-party MCP servers to use their tools in Waffy.",
-    icon: Server,
+    id: "memory",
+    label: "Memory",
+    description: "Turn personalized memory on or off, and review what has been saved.",
+    icon: Brain,
   },
   {
     id: "api-keys",
@@ -143,14 +166,83 @@ const SettingsSidebar: React.FC<SettingsSidebarProps> = ({ activeSection, onSele
 
 const Settings = () => {
   const [activeSection, setActiveSection] = useState<SectionId>(getHashSection);
+  const [computerVisited, setComputerVisited] = useState(() => activeSection === "computer");
   const activeSectionMeta = SECTIONS.find((section) => section.id === activeSection) ?? SECTIONS[0];
   const form = useSettingsDraft();
   const { draft, hasChanges, saving, setSettings, setApiKeys } = form;
-  const showApplyBar = hasChanges || saving;
+  const showApplyBar = activeSection !== "computer" && (hasChanges || saving);
+  const [browserAIStatus, setBrowserAIStatus] = useState<BrowserAIStatus>();
+  const { record, error: computerLoadError } = useComputerRecord();
+  const computer = useComputerConnection();
+  const [reported, setReported] = useState<Record<string, string[]>>({});
+  const reportErrors = useCallback((source: string, errors: string[] = []) => {
+    setReported((current) => {
+      if (equalJson(current[source] ?? [], errors)) return current;
+      const next = { ...current };
+      if (errors.length) next[source] = errors;
+      else delete next[source];
+      return next;
+    });
+  }, []);
+
+  const notices: SettingsNotice[] = [
+    ...form.errors,
+    ...modelNotices(form.saved, browserAIStatus),
+    ...computerNotices(
+      computer.state,
+      record,
+      computerLoadError,
+      computer.error,
+      activeSection !== "computer"
+    ),
+    ...Object.entries(reported).flatMap(([source, messages]) =>
+      messages.map((message, index) => ({
+        id: `${source}-${index}`,
+        kind: "error" as const,
+        message,
+        dismiss: () =>
+          reportErrors(
+            source,
+            messages.filter((_, position) => position !== index)
+          ),
+      }))
+    ),
+  ];
 
   useEffect(() => {
     void initAnalytics();
   }, []);
+
+  useEffect(() => {
+    let current = 0;
+    const refresh = () => {
+      const request = ++current;
+      void getBrowserAIStatus().then(
+        (status) => {
+          if (request === current) setBrowserAIStatus(status);
+        },
+        () => {
+          if (request === current) setBrowserAIStatus("unavailable");
+        }
+      );
+    };
+    refresh();
+    window.addEventListener("focus", refresh);
+    return () => {
+      current++;
+      window.removeEventListener("focus", refresh);
+    };
+  }, []);
+
+  useEffect(() => {
+    const selectHash = () => setActiveSection(getHashSection());
+    window.addEventListener("hashchange", selectHash);
+    return () => window.removeEventListener("hashchange", selectHash);
+  }, []);
+
+  useEffect(() => {
+    if (activeSection === "computer") setComputerVisited(true);
+  }, [activeSection]);
 
   useEffect(() => {
     if (!hasChanges) return;
@@ -171,11 +263,14 @@ const Settings = () => {
   const renderSection = () => {
     if (activeSection === "support") return <SupportSection />;
     if (activeSection === "about") return <AboutSection />;
+    if (activeSection === "computer") return null;
     if (!draft) {
       return (
-        <p role="status" className={panelSubtitle}>
-          {form.loadError || "Loading settings…"}
-        </p>
+        !form.loadError && (
+          <p role="status" className={panelSubtitle}>
+            Loading settings…
+          </p>
+        )
       );
     }
     const { settings, apiKeys } = draft;
@@ -212,7 +307,15 @@ const Settings = () => {
       case "api-keys":
         return <ApiKeysSection apiKeys={apiKeys} setApiKeys={setApiKeys} />;
       case "models":
-        return <ModelsSection settings={settings} setSettings={setSettings} apiKeys={apiKeys} />;
+        return (
+          <ModelsSection
+            settings={settings}
+            setSettings={setSettings}
+            apiKeys={apiKeys}
+            browserAIStatus={browserAIStatus ?? "unavailable"}
+            setBrowserAIStatus={setBrowserAIStatus}
+          />
+        );
       case "custom-api":
         return (
           <CustomApiSection
@@ -245,7 +348,22 @@ const Settings = () => {
         <main
           className={`flex min-h-0 flex-1 flex-col items-center overflow-x-hidden overflow-y-auto px-5 pt-6 md:px-10 md:pt-7 ${showApplyBar ? "pb-32 sm:pb-24" : "pb-6 md:pb-8"} ${thinScroll}`}
         >
-          <div className="mx-auto w-full min-w-0 max-w-4xl animate-fade-in">{renderSection()}</div>
+          <div className="mx-auto w-full min-w-0 max-w-4xl animate-fade-in">
+            <SettingsNotices notices={notices} />
+            <SettingsErrorReporter.Provider value={reportErrors}>
+              {renderSection()}
+              {(computerVisited || activeSection === "computer") && (
+                <div hidden={activeSection !== "computer"}>
+                  <ComputerSection
+                    record={record}
+                    recordError={computerLoadError}
+                    connection={computer.connection}
+                    state={computer.state}
+                  />
+                </div>
+              )}
+            </SettingsErrorReporter.Provider>
+          </div>
         </main>
 
         {showApplyBar && (

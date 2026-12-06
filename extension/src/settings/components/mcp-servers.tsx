@@ -1,4 +1,5 @@
 import { useRef, useState, type MouseEvent } from "react";
+import { useSettingsErrors } from "../notices";
 import { Eye, EyeOff, Plus } from "lucide-react";
 import {
   Dialog,
@@ -211,6 +212,7 @@ interface McpServersSectionProps {
 }
 
 export default function McpServersSection({ servers, saving, onStage }: McpServersSectionProps) {
+  const reportErrors = useSettingsErrors();
   const [dialog, setDialog] = useState<ServerDialog | null>(null);
   const [tests, setTests] = useState<Partial<Record<string, TestReport>>>({});
   const [busy, setBusy] = useState<string | null>(null);
@@ -232,20 +234,25 @@ export default function McpServersSection({ servers, saving, onStage }: McpServe
   const manage = (serverId: string) => show({ view: "manage", serverId });
 
   const update = (input: McpServerInput, previous?: McpServerDraft) => {
+    reportErrors("mcp-edit");
     try {
       const draft = prepareMcpServer(input, previous);
       onStage(previous, draft);
       show(null);
     } catch (error) {
-      setDialogError(errorMessage(error));
+      const message = errorMessage(error);
+      setDialogError(message);
+      reportErrors("mcp-edit", [message]);
     }
   };
 
   const test = async (config: McpServerDraft, signIn = false) => {
     if (operationPending.current) return;
     const { server } = config;
+    const source = `mcp-test-${server.id}`;
     operationPending.current = true;
     setDialogError("");
+    reportErrors(source);
     setBusy(signIn ? "Waiting for OAuth sign-in…" : "Testing connection…");
     setTests((previous) => ({ ...previous, [server.id]: undefined }));
     try {
@@ -254,7 +261,9 @@ export default function McpServersSection({ servers, saving, onStage }: McpServe
         onStage(config, { ...config, server: { ...server, revision: report.revision }, oauth });
       setTests((previous) => ({ ...previous, [server.id]: report }));
     } catch (error) {
-      setDialogError(mcpErrorMessage(error));
+      const message = mcpErrorMessage(error);
+      setDialogError(message);
+      reportErrors(source, [message]);
     } finally {
       operationPending.current = false;
       setBusy(null);

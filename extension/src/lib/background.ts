@@ -18,6 +18,8 @@ import { capture } from "./background/capture";
 import { fetchWebSearch } from "./background/search";
 import { getToolsOverlayState, registerToolsOverlayListeners } from "./background/tools-overlay";
 import { relayWriting } from "./background/writing";
+import { loadComputer } from "./computer/config";
+import { registerComputerListeners } from "./computer/background";
 import {
   initClient,
   initSettings,
@@ -70,6 +72,7 @@ void restrictLocalStorageAccess().catch(() =>
 registerAutomationListeners();
 registerContextMenuListeners();
 registerToolsOverlayListeners();
+registerComputerListeners();
 
 Browser.storage.onChanged.addListener((changes, area) => {
   if (area === "local" && (changes.settings || changes[POSTHOG_DISTINCT_ID_KEY])) {
@@ -122,7 +125,7 @@ chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
 Browser.runtime.onInstalled.addListener(async (details) => {
   createContextMenus();
   try {
-    await Promise.all([initClient(), initSettings()]);
+    await Promise.all([initClient(), initSettings(), loadComputer()]);
     if (details.reason === "install") {
       await Browser.tabs.create({ url: Browser.runtime.getURL("setup.html") });
     } else if (details.reason === "update") {
