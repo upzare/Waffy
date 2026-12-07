@@ -24,12 +24,19 @@ import {
   PROVIDERS,
   getProviderMeta,
   type CloudProviderId,
-} from "@/settings/providers";
+} from "@/lib/llm/providers";
 import { Switch } from "@/components/ui/switch";
 import { connectComputer } from "@/lib/computer/connection";
-import { saveComputer, validateComputer, type ComputerSettings } from "@/lib/computer/config";
+import {
+  stageComputerChange,
+  validateComputer,
+  type ComputerLimits,
+  type ComputerSettings,
+  type ComputerSettingsChange,
+} from "@/lib/computer/config";
 import { useComputerLimits, useComputerRecord } from "@/lib/computer/hooks";
 import { computerSettingsUrl } from "@/lib/computer/protocol";
+import { errorMessage } from "@/lib/errors";
 import { ComputeFields, ComputerCard, NetworkFields } from "@/settings/components/computer-fields";
 import type { ApiKeys, ModelConfig, ProviderId, Settings, StageId } from "@/types";
 import FeatureStory from "./feature-story";
@@ -147,12 +154,15 @@ const Onboarding = () => {
   const [launchError, setLaunchError] = useState("");
   const { record, error: computerError } = useComputerRecord();
   const { limits, error: limitsError } = useComputerLimits();
-  const [computerDraft, setComputerDraft] = useState<Partial<Pick<ComputerSettings, "compute" | "network">>>({});
-  const computer = record ? { ...record.settings, ...computerDraft } : undefined;
+  const [computerChange, setComputerChange] = useState<ComputerSettingsChange>();
+  const computer = computerChange?.draft ?? record?.settings;
 
-  function changeComputer<K extends "compute" | "network">(key: K, patch: Partial<ComputerSettings[K]>) {
-    if (!computer) return;
-    setComputerDraft((current) => ({ ...current, [key]: { ...computer[key], ...patch } }));
+  function changeComputer<K extends "compute" | "network">(
+    key: K,
+    patch: Partial<ComputerSettings[K]>
+  ) {
+    if (!record || saving) return;
+    setComputerChange((current) => stageComputerChange(record.settings, current, key, patch));
     setSaveError(null);
   }
 
@@ -255,30 +265,32 @@ const Onboarding = () => {
       const specification = validateComputer(computer, limits);
       const modelId =
         provider === "browser-ai" ? "default" : provider === "custom" ? customModel.trim() : model;
-      await updateAppSettings(({ settings, apiKeys }) => {
-        const nextSettings: Settings = {
-          ...settings,
-          featureSearch,
-          featureResearch,
-          featureAutomation,
-          featureMemory,
-          analytics,
-          models: assignStages(provider, modelId),
-          customApi:
-            provider === "custom"
-              ? { baseUrl: customBaseUrl.trim(), model: customModel.trim() }
-              : settings.customApi,
-        };
-        const nextKeys: ApiKeys = { ...apiKeys };
-        if (provider === "custom") {
-          const key = customKey.trim();
-          if (key) nextKeys.custom = key;
-        } else if (isCloudProvider(provider)) {
-          nextKeys[provider] = apiKey.trim();
-        }
-        return { settings: nextSettings, apiKeys: nextKeys };
-      });
-      await saveComputer(specification, record.settings);
+      await updateAppSettings(
+        ({ settings, apiKeys }) => {
+          const nextSettings: Settings = {
+            ...settings,
+            featureSearch,
+            featureResearch,
+            featureAutomation,
+            featureMemory,
+            analytics,
+            models: assignStages(provider, modelId),
+            customApi:
+              provider === "custom"
+                ? { baseUrl: customBaseUrl.trim(), model: customModel.trim() }
+                : settings.customApi,
+          };
+          const nextKeys: ApiKeys = { ...apiKeys };
+          if (provider === "custom") {
+            const key = customKey.trim();
+            if (key) nextKeys.custom = key;
+          } else if (isCloudProvider(provider)) {
+            nextKeys[provider] = apiKey.trim();
+          }
+          return { settings: nextSettings, apiKeys: nextKeys };
+        },
+        { original: computerChange?.original ?? record.settings, draft: specification }
+      );
       try {
         const connection = await connectComputer(() => {});
         try {
@@ -287,11 +299,11 @@ const Onboarding = () => {
           connection.close();
         }
       } catch (error) {
-        setLaunchError(error instanceof Error ? error.message : "The computer could not start.");
+        setLaunchError(errorMessage(error, "The computer could not start."));
       }
       setDone(true);
     } catch (error) {
-      setSaveError(error instanceof Error ? error.message : "Could not save setup.");
+      setSaveError(errorMessage(error, "Could not save setup."));
     } finally {
       setSaving(false);
     }
@@ -304,7 +316,7 @@ const Onboarding = () => {
         validateComputer(computer, limits);
         setSaveError(null);
       } catch (error) {
-        setSaveError(error instanceof Error ? error.message : "Could not save computer settings.");
+        setSaveError(errorMessage(error, "Could not validate the computer settings."));
         return;
       }
     }
@@ -385,23 +397,14 @@ const Onboarding = () => {
                       onCustomModel={setCustomModel}
                     />
                   ) : null}
-                  {step === computerStep ? (
-                    <>
-                      <h2 className="text-3xl font-bold tracking-[-0.04em]">Configure Waffy’s computer</h2>
-                      <p className="mt-2 mb-6 text-sm text-white/55">Choose the resources and network for the Linux computer used by /computer.</p>
-                      {computer ? (
-                        <>
-                          <ComputerCard title="Compute">
-                            <ComputeFields value={computer.compute} limits={limits} advanced={false}
-                              change={(patch) => changeComputer("compute", patch)} />
-                          </ComputerCard>
-                          <ComputerCard title="Connectivity">
-                            <NetworkFields value={computer.network} change={(patch) => changeComputer("network", patch)} />
-                          </ComputerCard>
-                          {(computerError || limitsError) && <p role="alert" className="text-sm text-red">{computerError || limitsError}</p>}
-                        </>
-                      ) : <p role="status" className="text-sm text-white/55">{computerError || "Loading computer settings…"}</p>}
-                    </>
+                  {step === computerStep && provider ? (
+                    <ComputerStep
+                      computer={computer}
+                      limits={limits}
+                      computerError={computerError}
+                      limitsError={limitsError}
+                      changeComputer={changeComputer}
+                    />
                   ) : null}
                   {step === finishStep && provider ? (
                     <FinishStep
@@ -419,14 +422,26 @@ const Onboarding = () => {
           {!done ? (
             <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-white/10 bg-[#070807] px-5 py-4 sm:px-8 lg:px-12">
               {step > 0 ? (
-                <button type="button" className={pillSecondary} disabled={saving} onClick={() => setStep(step - 1)}>
+                <button
+                  type="button"
+                  className={pillSecondary}
+                  disabled={saving}
+                  onClick={() => {
+                    setSaveError(null);
+                    setStep((current) => current - 1);
+                  }}
+                >
                   Back
                 </button>
               ) : (
                 <span />
               )}
               <div className="flex flex-col items-end gap-2">
-                {saveError ? <p className="text-xs text-[#ff5c5c]">{saveError}</p> : null}
+                {saveError && (
+                  <p role="alert" className="text-xs text-[#ff5c5c]">
+                    {saveError}
+                  </p>
+                )}
                 <button
                   type="button"
                   className={pillPrimary}
@@ -886,6 +901,69 @@ const ModelStep = ({
   );
 };
 
+const ComputerStep = ({
+  computer,
+  limits,
+  computerError,
+  limitsError,
+  changeComputer,
+}: {
+  computer?: ComputerSettings;
+  limits?: ComputerLimits;
+  computerError: string;
+  limitsError: string;
+  changeComputer: <K extends "compute" | "network">(
+    key: K,
+    patch: Partial<ComputerSettings[K]>
+  ) => void;
+}) => {
+  return (
+    <div>
+      <StepHeading
+        eyebrow="05 · Computer"
+        title="Configure Waffy’s computer"
+        body="Choose the resources and network for the Linux computer used by /computer."
+      />
+      <div className="mt-8">
+        {computer ? (
+          <>
+            <ComputerCard title="Compute">
+              <ComputeFields
+                value={computer.compute}
+                limits={limits}
+                advanced={false}
+                change={(patch) => changeComputer("compute", patch)}
+              />
+            </ComputerCard>
+            <ComputerCard title="Connectivity">
+              <NetworkFields
+                value={computer.network}
+                change={(patch) => changeComputer("network", patch)}
+              />
+            </ComputerCard>
+          </>
+        ) : (
+          !computerError && (
+            <p role="status" className="text-sm text-white/55">
+              Loading computer settings…
+            </p>
+          )
+        )}
+        {computerError && (
+          <p role="alert" className="text-sm text-red">
+            {computerError}
+          </p>
+        )}
+        {limitsError && (
+          <p role="alert" className="text-sm text-red">
+            {limitsError}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+};
+
 const FinishStep = ({
   provider,
   model,
@@ -903,7 +981,7 @@ const FinishStep = ({
   return (
     <div>
       <StepHeading
-        eyebrow="05 · Finish"
+        eyebrow="06 · Finish"
         title="Turn on what you need."
         body="Pick the features you want Waffy to use. You can change them anytime in settings."
       />

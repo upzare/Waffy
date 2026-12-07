@@ -8,13 +8,11 @@ import type { LanguageModel } from "ai";
 import type {
   ApiKeys,
   CustomApiConfig,
-  FeatureFlags,
   ModelConfig,
   ProviderId,
   StageId,
 } from "@/types";
-import { isStageEnabled } from "@/lib/features";
-import { createBrowserAIModel, ensureBrowserAIModelReady, getBrowserAIStatus } from "./browser-ai";
+import { createBrowserAIModel, ensureBrowserAIModelReady } from "./browser-ai";
 
 export const PROVIDER_MODELS: Record<ProviderId, string[]> = {
   openai: [
@@ -102,38 +100,22 @@ export const DEFAULT_MODELS: Record<StageId, ModelConfig> = {
   step: { provider: "browser-ai", model: "default" },
 };
 
+export const MODEL_STAGE_LABELS: Record<StageId, string> = {
+  base: "Base Model",
+  search: "Search Model",
+  research: "Research Model",
+  computer: "Computer Model",
+  t1: "Planning Model",
+  t2: "Execution Model",
+  t3: "Output Model",
+  step: "Step Model",
+};
+
 export function getStageConfig(
   models: Partial<Record<StageId, ModelConfig>> | undefined,
   stage: StageId
 ): ModelConfig {
   return models?.[stage] ?? DEFAULT_MODELS[stage];
-}
-
-export async function findMissingProvider(
-  models: Partial<Record<StageId, ModelConfig>> | undefined,
-  apiKeys: ApiKeys,
-  flags: FeatureFlags,
-  customApi?: CustomApiConfig,
-  stages: readonly StageId[] = Object.keys(DEFAULT_MODELS) as StageId[]
-): Promise<StageId | null> {
-  let browserAIReady: boolean | null = null;
-
-  for (const stage of stages) {
-    if (!isStageEnabled(stage, flags)) continue;
-
-    const config = getStageConfig(models, stage);
-    const { provider } = config;
-    if (provider === "browser-ai") {
-      browserAIReady ??= (await getBrowserAIStatus()) === "available";
-      if (!browserAIReady) return stage;
-    } else if (provider === "custom") {
-      if (!customApi?.baseUrl?.trim() || !customApi?.model?.trim()) return stage;
-    } else if (!apiKeys[provider]?.trim()) {
-      return stage;
-    }
-  }
-
-  return null;
 }
 
 export async function resolveModel(

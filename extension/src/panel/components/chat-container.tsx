@@ -1,6 +1,6 @@
 import toast from "react-hot-toast";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { ArrowDown, Copy, File, Repeat, Undo2, X } from "lucide-react";
+import { ArrowDown, Copy, File, Repeat, Undo2 } from "lucide-react";
 import RenderResponse from "./render-response";
 import TaggedPrompt from "./tagged-prompt";
 import { storedCommandOffset } from "../utils/slash-commands";
@@ -111,8 +111,6 @@ const ChatContainer: React.FC<ChatContainerProps> = ({
   isGenerating,
   statusText,
   toolActivityText,
-  errorText,
-  setErrorText,
   onRetryMessage,
   onRevertMessage,
 }) => {
@@ -135,10 +133,14 @@ const ChatContainer: React.FC<ChatContainerProps> = ({
   });
 
   const handleFileClick = async (file: FileFormat) => {
-    const response = await fetch(`data:${file.payload.mimeType};base64,${file.payload.content}`);
-    const url = URL.createObjectURL(await response.blob());
-    window.open(url);
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    try {
+      const response = await fetch(`data:${file.payload.mimeType};base64,${file.payload.content}`);
+      const url = URL.createObjectURL(await response.blob());
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      if (!window.open(url)) toast.error(`Couldn't open ${file.payload.name}.`);
+    } catch {
+      toast.error(`Couldn't open ${file.payload.name}.`);
+    }
   };
 
   const handleCopyMessage = async (msg: Message) => {
@@ -167,18 +169,6 @@ const ChatContainer: React.FC<ChatContainerProps> = ({
         <div className="flex justify-center items-center p-1 gap-1 bg-[#ffffff10] shadow-[0_10px_25px_0_#000000b0] backdrop-brightness-[0.1] z-10">
           <div className="w-5 h-5 inline-block relative before:content-[''] after:content-[''] before:box-border after:box-border before:w-5 before:h-5 after:w-5 after:h-5 before:rounded-full after:rounded-full before:bg-green-400 after:bg-green-400 before:absolute after:absolute before:left-0 after:left-0 before:top-0 after:top-0 before:animate-iconloader after:animate-iconloader after:[animation-delay:1s] after:opacity-0" />
           <span className="text-[0.6rem] text-white">{statusText}</span>
-        </div>
-      )}
-      {errorText && !hidden && (
-        <div className="flex justify-between items-center py-3 px-4 bg-[rgba(255,50,50,0.15)] shadow-[0_10px_25px_0_#000000b0] backdrop-blur-sm z-10">
-          <span className="text-xs text-[#ffcccc] flex-1">{errorText}</span>
-          <button
-            className="bg-transparent border-none text-[#ffcccc] cursor-pointer flex items-center justify-center p-0 ml-2 transition-colors duration-200 ease-in-out hover:text-white"
-            onClick={() => setErrorText("")}
-            title="Dismiss"
-          >
-            <X size={16} />
-          </button>
         </div>
       )}
       <div

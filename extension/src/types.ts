@@ -35,13 +35,12 @@ export interface ChatContainerProps {
   isGenerating: boolean;
   statusText: string;
   toolActivityText: string | null;
-  errorText: string;
-  setErrorText: (error: string) => void;
   onRetryMessage: (assistantMessageId: string) => Promise<void>;
   onRevertMessage: (userMessageId: string) => Promise<void>;
 }
 
 export interface InputContainerProps {
+  canSend: boolean;
   isGenerating: boolean;
   textareaRef: React.RefObject<HTMLTextAreaElement | null>;
   fileInputRef: React.RefObject<HTMLInputElement>;

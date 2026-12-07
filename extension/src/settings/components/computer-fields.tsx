@@ -138,10 +138,7 @@ export function ComputeFields({
   return (
     <>
       <div className="grid gap-4 sm:grid-cols-2">
-        <ComputerField
-          label="Virtual CPUs"
-          hint={limits ? `Up to ${limits.cores} on this device.` : undefined}
-        >
+        <ComputerField label="Virtual CPUs" hint="Number of vCPUs to allocate.">
           <NumberControl
             value={value.cores}
             min={1}
@@ -149,7 +146,7 @@ export function ComputeFields({
             change={(cores) => change({ cores })}
           />
         </ComputerField>
-        <ComputerField label="Memory (MiB)" hint="512 MiB works for basic shell tasks.">
+        <ComputerField label="Memory (MiB)" hint="Amount of memory to allocate.">
           <NumberControl
             value={value.ramMiB}
             min={64}
@@ -241,7 +238,7 @@ export function NetworkFields({
       {tailscale && (
         <>
           <div className="grid gap-4 sm:grid-cols-2">
-            <ComputerField label="Tailscale device name">
+            <ComputerField label="Tailscale device name" hint="Name for Waffy Computer.">
               <input
                 className={textInput}
                 value={value.hostname}
@@ -249,10 +246,7 @@ export function NetworkFields({
                 required
               />
             </ComputerField>
-            <ComputerField
-              label="Tailscale exit node"
-              hint="Use a device name, MagicDNS name, or Tailscale IP."
-            >
+            <ComputerField label="Tailscale exit node" hint="Use MagicDNS name or Tailscale IP.">
               <input
                 className={textInput}
                 list={exitNodes?.length ? exitNodeList : undefined}
@@ -277,7 +271,7 @@ export function NetworkFields({
           />
           <details className="rounded-xl border border-white/10 p-3">
             <summary className="cursor-pointer text-sm font-medium text-white/80">
-              Tailscale authentication
+              Tailscale authentication (optional)
             </summary>
             <div className="mt-3 grid gap-3">
               <ComputerField label="Custom control server">

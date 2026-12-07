@@ -1,6 +1,6 @@
 import { useRef, useState, type ChangeEvent } from "react";
 import { Download, Upload } from "lucide-react";
-import { useSettingsErrors } from "../notices";
+import { useErrorReporting, type ReportErrors } from "@/components/notices";
 import {
   Dialog,
   DialogClose,
@@ -41,7 +41,7 @@ interface SkillsSectionProps {
 
 const disabled = "disabled:cursor-not-allowed disabled:opacity-40";
 
-function downloadSkill(skill: StoredSkill, reportErrors: ReturnType<typeof useSettingsErrors>) {
+function downloadSkill(skill: StoredSkill, reportErrors: ReportErrors) {
   const file = skill.originalFile;
   if (!file) {
     reportErrors("skill-download", ["Reimport this skill to download the original file."]);
@@ -58,7 +58,7 @@ function downloadSkill(skill: StoredSkill, reportErrors: ReturnType<typeof useSe
 }
 
 export default function SkillsSection({ skills, loadError, saving, onStage }: SkillsSectionProps) {
-  const reportErrors = useSettingsErrors();
+  const { reportErrors } = useErrorReporting();
   const fileInput = useRef<HTMLInputElement>(null);
   const [dialog, setDialog] = useState<SkillDialog | null>(null);
   const [readingFile, setReadingFile] = useState(false);

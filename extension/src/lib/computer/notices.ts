@@ -1,15 +1,15 @@
-import type { ComputerRecord } from "@/lib/computer/config";
-import type { ComputerState } from "@/lib/computer/protocol";
-import type { SettingsNotice } from "./notices";
+import type { Notice, NoticeAction } from "@/components/notices";
+import type { ComputerRecord } from "./config";
+import type { ComputerState } from "./protocol";
 
 export function computerNotices(
   state: ComputerState | undefined,
   record: ComputerRecord | undefined,
   recordError: string,
   connectionError: string,
-  showComputerLink: boolean
-): SettingsNotice[] {
-  const notices: SettingsNotice[] = [];
+  computerLink?: NoticeAction
+): Notice[] {
+  const notices: Notice[] = [];
   const { tailnet } = state ?? {};
   for (const [id, message] of [
     ["computer-settings", recordError],
@@ -28,7 +28,7 @@ export function computerNotices(
       id: "computer-reboot",
       kind: "warning",
       message: "Reboot to apply saved hardware and network changes.",
-      action: showComputerLink ? { label: "Computer settings", href: "#computer" } : undefined,
+      action: computerLink,
     });
   }
   const login = URL.parse(tailnet?.authURL ?? "");
@@ -44,7 +44,7 @@ export function computerNotices(
       kind: "warning",
       message: "Tailscale needs login.",
       action: safeLogin
-        ? { label: "Sign in to Tailscale", href: login.href, external: true }
+        ? { label: "Sign in to Tailscale", href: login.href, newTab: true }
         : undefined,
     });
   }

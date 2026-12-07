@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import ReactDOM from "react-dom/client";
 import { Toaster } from "react-hot-toast";
 import {
@@ -35,12 +35,8 @@ import { panelSubtitle, primaryButton, secondaryButton, thinScroll } from "./sty
 import { useSettingsDraft } from "./use-settings-draft";
 import { LOGO_URL } from "@/config";
 import { initAnalytics } from "@/lib/posthog";
-import { getBrowserAIStatus, type BrowserAIStatus } from "@/lib/llm/browser-ai";
-import { useComputerConnection, useComputerRecord } from "@/lib/computer/hooks";
-import { equalJson } from "@/lib/utils";
-import { computerNotices } from "./computer-notices";
-import { modelNotices } from "./model-notices";
-import { SettingsErrorReporter, SettingsNotices, type SettingsNotice } from "./notices";
+import { ErrorReportingProvider, NoticeList, useErrorReporting } from "@/components/notices";
+import { useAppNotices } from "@/lib/use-app-notices";
 
 const SECTIONS = [
   {
@@ -168,70 +164,22 @@ const Settings = () => {
   const [activeSection, setActiveSection] = useState<SectionId>(getHashSection);
   const [computerVisited, setComputerVisited] = useState(() => activeSection === "computer");
   const activeSectionMeta = SECTIONS.find((section) => section.id === activeSection) ?? SECTIONS[0];
+  const { errors } = useErrorReporting();
   const form = useSettingsDraft();
   const { draft, hasChanges, saving, setSettings, setApiKeys } = form;
-  const showApplyBar = activeSection !== "computer" && (hasChanges || saving);
-  const [browserAIStatus, setBrowserAIStatus] = useState<BrowserAIStatus>();
-  const { record, error: computerLoadError } = useComputerRecord();
-  const computer = useComputerConnection();
-  const [reported, setReported] = useState<Record<string, string[]>>({});
-  const reportErrors = useCallback((source: string, errors: string[] = []) => {
-    setReported((current) => {
-      if (equalJson(current[source] ?? [], errors)) return current;
-      const next = { ...current };
-      if (errors.length) next[source] = errors;
-      else delete next[source];
-      return next;
-    });
-  }, []);
-
-  const notices: SettingsNotice[] = [
-    ...form.errors,
-    ...modelNotices(form.saved, browserAIStatus),
-    ...computerNotices(
-      computer.state,
-      record,
-      computerLoadError,
-      computer.error,
-      activeSection !== "computer"
-    ),
-    ...Object.entries(reported).flatMap(([source, messages]) =>
-      messages.map((message, index) => ({
-        id: `${source}-${index}`,
-        kind: "error" as const,
-        message,
-        dismiss: () =>
-          reportErrors(
-            source,
-            messages.filter((_, position) => position !== index)
-          ),
-      }))
-    ),
-  ];
+  const showApplyBar = hasChanges || saving;
+  const { notices, computer, browserAIStatus, setBrowserAIStatus } = useAppNotices(
+    form.saved,
+    { record: form.computerRecord, error: form.computerError },
+    {
+      models: { label: "Configure models", href: "#models" },
+      computer:
+        activeSection === "computer" ? undefined : { label: "Computer settings", href: "#computer" },
+    }
+  );
 
   useEffect(() => {
     void initAnalytics();
-  }, []);
-
-  useEffect(() => {
-    let current = 0;
-    const refresh = () => {
-      const request = ++current;
-      void getBrowserAIStatus().then(
-        (status) => {
-          if (request === current) setBrowserAIStatus(status);
-        },
-        () => {
-          if (request === current) setBrowserAIStatus("unavailable");
-        }
-      );
-    };
-    refresh();
-    window.addEventListener("focus", refresh);
-    return () => {
-      current++;
-      window.removeEventListener("focus", refresh);
-    };
   }, []);
 
   useEffect(() => {
@@ -349,20 +297,25 @@ const Settings = () => {
           className={`flex min-h-0 flex-1 flex-col items-center overflow-x-hidden overflow-y-auto px-5 pt-6 md:px-10 md:pt-7 ${showApplyBar ? "pb-32 sm:pb-24" : "pb-6 md:pb-8"} ${thinScroll}`}
         >
           <div className="mx-auto w-full min-w-0 max-w-4xl animate-fade-in">
-            <SettingsNotices notices={notices} />
-            <SettingsErrorReporter.Provider value={reportErrors}>
-              {renderSection()}
-              {(computerVisited || activeSection === "computer") && (
-                <div hidden={activeSection !== "computer"}>
-                  <ComputerSection
-                    record={record}
-                    recordError={computerLoadError}
-                    connection={computer.connection}
-                    state={computer.state}
-                  />
-                </div>
-              )}
-            </SettingsErrorReporter.Provider>
+            <NoticeList
+              notices={[...form.errors, ...errors, ...notices]}
+              label="Settings notices"
+              className="mb-4"
+            />
+            {renderSection()}
+            {(computerVisited || activeSection === "computer") && (
+              <div hidden={activeSection !== "computer"}>
+                <ComputerSection
+                  settings={form.computerSettings}
+                  savedSettings={form.computerRecord?.settings}
+                  loadError={form.computerError || form.loadError}
+                  change={form.changeComputer}
+                  saving={saving}
+                  connection={computer.connection}
+                  state={computer.state}
+                />
+              </div>
+            )}
           </div>
         </main>
 
@@ -403,6 +356,8 @@ const Settings = () => {
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    <Settings />
+    <ErrorReportingProvider>
+      <Settings />
+    </ErrorReportingProvider>
   </React.StrictMode>
 );

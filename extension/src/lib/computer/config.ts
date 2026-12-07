@@ -1,10 +1,8 @@
 import type { TailscaleControlState, UsbDeviceKey } from "unkernel/web";
+import { withSettingsLock } from "@/lib/settings-lock";
 import { equalJson } from "@/lib/utils";
 
 export const computerKey = "waffyComputer";
-const legacyKey = "waffyComputerCatalog";
-const legacyPreferencesKey = "waffyComputerPreferences";
-const configLock = "waffy-computer-configuration";
 export const gibibyte = 1024 ** 3;
 export const freeWispUrl = "wss://wisp.freewisp.org/";
 
@@ -73,8 +71,8 @@ export interface ComputerRecord {
   bindings?: DeviceBinding[];
 }
 
-export const defaultComputerSettings: ComputerSettings = {
-  compute: { cores: 1, ramMiB: 512, fallback: true, jit: true, verbose: false, commandLine: "" },
+const defaultComputerSettings: ComputerSettings = {
+  compute: { cores: 2, ramMiB: 1024, fallback: true, jit: true, verbose: false, commandLine: "" },
   boot: { mode: "normal", openConsole: false },
   storage: { persistent: true, capacityGiB: 4 },
   network: {
@@ -100,110 +98,34 @@ export const defaultComputerSettings: ComputerSettings = {
   },
 };
 
-interface StoredBootSettings {
-  boot: { mode: ComputerSettings["boot"]["mode"]; openConsole?: boolean };
-  session?: { openConsole?: boolean };
-}
+async function readOrInitialize(): Promise<ComputerRecord> {
+  const storage = chrome.storage.local;
+  const { [computerKey]: current } = await storage.get<Record<string, ComputerRecord>>(computerKey);
+  if (current) return current;
 
-type StoredComputerSettings = Omit<ComputerSettings, "boot"> & StoredBootSettings;
-
-// Read the selected disk in profiles that were used with the earlier development build.
-interface LegacySettings extends StoredBootSettings {
-  cpu: { cores: number; jit: boolean; verbose: boolean; cmdline: string };
-  memory: { mib: number; allowFallback: boolean };
-  storage: { enabled: boolean; gib: number };
-  network: Omit<ComputerSettings["network"], "relays" | "alsoUseTailscale"> & {
-    wispServers: string;
-    tailscaleWithWisp: boolean;
-  };
-  display: ComputerSettings["screen"];
-  sound: ComputerSettings["media"];
-  usb: { ports: number; reconnect: boolean };
-  serial: { ports: number; reconnect: boolean };
-  bluetooth: { enabled: boolean; services: string };
-}
-
-function normalizeSettings(saved: StoredComputerSettings | LegacySettings): ComputerSettings {
-  const boot: ComputerSettings["boot"] = {
-    mode: saved.boot.mode === "safe" ? "safe" : "normal",
-    openConsole: saved.boot.openConsole ?? saved.session?.openConsole ?? false,
-  };
-  if ("compute" in saved) {
-    const { compute, storage, network, screen, media, devices } = saved;
-    return { compute, boot, storage, network, screen, media, devices };
-  }
-  const { cpu, memory, storage, network, display, sound, usb, serial, bluetooth } = saved;
-  const { wispServers, tailscaleWithWisp, ...networkFields } = network;
-  return {
-    compute: {
-      cores: cpu.cores,
-      ramMiB: memory.mib,
-      fallback: memory.allowFallback,
-      jit: cpu.jit,
-      verbose: cpu.verbose,
-      commandLine: cpu.cmdline,
-    },
-    boot,
-    storage: { persistent: storage.enabled, capacityGiB: storage.gib },
-    network: { ...networkFields, relays: wispServers, alsoUseTailscale: tailscaleWithWisp },
-    screen: display,
-    media: sound,
-    devices: {
-      usbPorts: usb.ports,
-      serialPorts: serial.ports,
-      reconnectUsb: usb.reconnect,
-      reconnectSerial: serial.reconnect,
-      bluetooth: bluetooth.enabled,
-      services: bluetooth.services,
-    },
-  };
-}
-
-async function readOrInitialize() {
-  const store = await chrome.storage.local.get([computerKey, legacyKey, legacyPreferencesKey]);
-  const current = store[computerKey] as
-    (Omit<ComputerRecord, "settings"> & { settings: StoredComputerSettings }) | undefined;
-  if (current) {
-    return { ...current, settings: normalizeSettings(current.settings) };
-  }
-  const previous = store[legacyKey] as
-    | {
-        agentId?: string;
-        machines?: { id: string; settings: LegacySettings; deleting?: boolean }[];
-      }
-    | undefined;
-  const selected = previous?.machines?.find(
-    ({ id, deleting }) => id === previous.agentId && !deleting
-  );
-  const valid = selected && /^[\da-f-]{36}$/.test(selected.id);
-  const identityName = valid ? `tailscaleIdentity:${selected.id}` : undefined;
-  const preferences = store[legacyPreferencesKey] as
-    { startup?: { openConsole?: boolean } } | undefined;
-  const settings = valid ? normalizeSettings(selected.settings) : defaultComputerSettings;
+  const limits = await computerLimits();
+  const { compute } = defaultComputerSettings;
   const record: ComputerRecord = {
-    disk: valid ? `waffy-computer-${selected.id}` : "waffy-computer",
+    disk: "waffy-computer",
     settings: {
-      ...settings,
-      boot: {
-        ...settings.boot,
-        openConsole: preferences?.startup?.openConsole ?? settings.boot.openConsole,
+      ...defaultComputerSettings,
+      compute: {
+        ...compute,
+        cores: Math.min(compute.cores, limits.cores),
+        ramMiB: Math.min(compute.ramMiB, limits.ramMiB),
       },
     },
-    identity: identityName
-      ? ((await chrome.storage.local.get(identityName))[identityName] as
-          TailscaleControlState | undefined)
-      : undefined,
   };
-  await chrome.storage.local.set({ [computerKey]: record });
+  await storage.set({ [computerKey]: record });
   return record;
 }
 
 export function loadComputer() {
-  return navigator.locks.request(configLock, readOrInitialize);
+  return withSettingsLock(readOrInitialize);
 }
 
 function updateComputer(edit: (record: ComputerRecord) => ComputerRecord) {
-  return navigator.locks.request(configLock, async () => {
+  return withSettingsLock(async () => {
     const current = await readOrInitialize();
     const updated = edit(current);
     if (updated !== current) await chrome.storage.local.set({ [computerKey]: updated });
@@ -211,19 +133,39 @@ function updateComputer(edit: (record: ComputerRecord) => ComputerRecord) {
   });
 }
 
-export function saveComputer(draft: ComputerSettings, original: ComputerSettings) {
-  return updateComputer((record) => {
-    if (!equalJson(withoutAuthKey(original), withoutAuthKey(record.settings))) {
-      throw new Error(
-        "Computer settings changed in another window. Reload your settings before saving."
-      );
-    }
-    const settings =
-      draft.network.authKey === original.network.authKey
-        ? { ...draft, network: { ...draft.network, authKey: record.settings.network.authKey } }
-        : draft;
-    return { ...record, settings };
-  });
+export interface ComputerSettingsChange {
+  original: ComputerSettings;
+  draft: ComputerSettings;
+}
+
+export function stageComputerChange<K extends keyof ComputerSettings>(
+  saved: ComputerSettings,
+  change: ComputerSettingsChange | undefined,
+  section: K,
+  patch: Partial<ComputerSettings[K]>
+): ComputerSettingsChange | undefined {
+  const original = change?.original ?? saved;
+  const current = change?.draft ?? original;
+  const draft = { ...current, [section]: { ...current[section], ...patch } };
+  return equalJson(original, draft) ? undefined : { original, draft };
+}
+
+export function applyComputerSettings(
+  record: ComputerRecord,
+  { original, draft }: ComputerSettingsChange
+): ComputerRecord {
+  // The runtime may have consumed the saved Tailscale key while the settings were open.
+  const settings =
+    draft.network.authKey === original.network.authKey
+      ? { ...draft, network: { ...draft.network, authKey: record.settings.network.authKey } }
+      : draft;
+  if (equalJson(settings, record.settings)) return record;
+  if (!equalJson(withoutAuthKey(original), withoutAuthKey(record.settings))) {
+    throw new Error(
+      "Computer settings changed in another window. Reload your settings before saving."
+    );
+  }
+  return { ...record, settings };
 }
 
 export function saveComputerIdentity(identity: TailscaleControlState, usedKey: string) {

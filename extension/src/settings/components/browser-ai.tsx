@@ -6,9 +6,9 @@ import {
   type BrowserAIStatus,
 } from "@/lib/llm/browser-ai";
 import { secondaryButton } from "../styles";
-import { BROWSER_AI_PROVIDER } from "../providers";
+import { BROWSER_AI_PROVIDER } from "@/lib/llm/providers";
 import { errorMessage } from "@/lib/errors";
-import { useSettingsErrors } from "../notices";
+import { useErrorReporting } from "@/components/notices";
 
 interface BrowserAISectionProps {
   status: BrowserAIStatus;
@@ -36,7 +36,7 @@ function getStatusBadgeClass(status: BrowserAIStatus): string {
 }
 
 const BrowserAISection: React.FC<BrowserAISectionProps> = ({ status, setStatus }) => {
-  const reportErrors = useSettingsErrors();
+  const { reportErrors } = useErrorReporting();
   const [downloadProgress, setDownloadProgress] = useState(0);
   const [isDownloading, setIsDownloading] = useState(false);
   const handleDownload = async () => {

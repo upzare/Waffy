@@ -74,12 +74,12 @@ registerContextMenuListeners();
 registerToolsOverlayListeners();
 registerComputerListeners();
 
-Browser.storage.onChanged.addListener((changes, area) => {
-  if (area === "local" && (changes.settings || changes[POSTHOG_DISTINCT_ID_KEY])) {
-    void syncUninstallFeedbackUrl();
-  }
-});
-void syncUninstallFeedbackUrl();
+// Browser.storage.onChanged.addListener((changes, area) => {
+//   if (area === "local" && (changes.settings || changes[POSTHOG_DISTINCT_ID_KEY])) {
+//     void syncUninstallFeedbackUrl();
+//   }
+// });
+// void syncUninstallFeedbackUrl();
 
 Browser.runtime.onMessage.addListener((request: any, sender: Runtime.MessageSender) => {
   switch (request.action) {

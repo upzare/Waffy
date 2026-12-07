@@ -38,38 +38,3 @@ export function storedCommandOffset(message: Message, reply?: Message): number |
     if (token[0].toLowerCase() === `/${reply.mode}`) return token.index;
   }
 }
-
-export function normalizeStoredComputerCommand(message: Message): Message {
-  const { text, commandOffset, literalOffsets, skill } = message.content;
-  if (!message.id.startsWith("user-") || !text?.prompt) return message;
-
-  // The old composer saved selected /computer chips as raw markup.
-  const replacements: { start: number; removed: number }[] = [];
-  const prompt = text.prompt.replace(
-    SLASH_MARKUP_PATTERN,
-    (markup, name: string, start: number) => {
-      if (name.toLowerCase() !== "computer" || literalOffsets?.includes(start)) return markup;
-      const command = `/${name}`;
-      replacements.push({ start, removed: markup.length - command.length });
-      return command;
-    }
-  );
-  if (!replacements.length) return message;
-
-  const displayOffset = (offset: number) =>
-    offset -
-    replacements.reduce((total, { start, removed }) => total + (start < offset ? removed : 0), 0);
-  return {
-    ...message,
-    content: {
-      ...message.content,
-      text: { ...text, prompt },
-      commandOffset:
-        commandOffset === undefined || commandOffset === NO_SLASH_COMMAND
-          ? replacements[0].start
-          : displayOffset(commandOffset),
-      ...(literalOffsets && { literalOffsets: literalOffsets.map(displayOffset) }),
-      ...(skill && { skill: { ...skill, offset: displayOffset(skill.offset) } }),
-    },
-  };
-}

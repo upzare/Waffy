@@ -116,7 +116,8 @@ export function getProviderMeta(
 }
 
 export function hasApiKey(apiKeys: ApiKeys, provider: CloudProviderId): boolean {
-  return Boolean(apiKeys[provider]?.trim());
+  const key = apiKeys[provider];
+  return typeof key === "string" && key.trim().length > 0;
 }
 
 export function isCustomApiReady(customApi: CustomApiConfig | undefined): boolean {

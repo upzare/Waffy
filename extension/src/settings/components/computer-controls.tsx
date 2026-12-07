@@ -15,10 +15,10 @@ import type { ComputerConnection } from "@/lib/computer/connection";
 import type { ComputerState, DeviceStatus, DiskStatus } from "@/lib/computer/protocol";
 import { unkernel } from "@/lib/computer/sdk";
 import { errorMessage } from "@/lib/errors";
-import { useSettingsErrors } from "../notices";
+import { useErrorReporting } from "@/components/notices";
 import { dangerButton, panelSubtitle, primaryButton, secondaryButton } from "../styles";
 
-export const disabledStyle = "disabled:cursor-not-allowed disabled:opacity-40";
+const disabledStyle = "disabled:cursor-not-allowed disabled:opacity-40";
 export type Run = (action: () => Promise<unknown>, success?: string) => void;
 
 export function Action({
@@ -116,7 +116,7 @@ export function DiskControls({
   busy: boolean;
 }) {
   const file = useRef<HTMLInputElement>(null);
-  const reportErrors = useSettingsErrors();
+  const { reportErrors } = useErrorReporting();
   const [status, setStatus] = useState<DiskStatus>();
   const [confirmation, setConfirmation] = useState<{ file: File } | "reset">();
   const stopped = phase === "stopped" || phase === "failed";
@@ -237,7 +237,7 @@ export function DeviceControls({
 }) {
   const [sdk, setSdk] = useState<Awaited<ReturnType<typeof unkernel>>>();
   const [ports, setPorts] = useState<DeviceStatus>();
-  const reportErrors = useSettingsErrors();
+  const { reportErrors } = useErrorReporting();
   const [bluetooth, setBluetooth] = useState<WebBluetoothCentral>();
   const [known, setKnown] = useState<{ id: string; name?: string }[]>([]);
   const paired = useRef<(() => void) | undefined>(undefined);

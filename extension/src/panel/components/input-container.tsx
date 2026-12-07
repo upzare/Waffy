@@ -102,6 +102,7 @@ function SkillRow({
 }
 
 function InputContainer({
+  canSend,
   isGenerating,
   textareaRef,
   fileInputRef,
@@ -115,7 +116,6 @@ function InputContainer({
   onSendMessage,
   onStopGeneration,
 }: InputContainerProps) {
-  const canSend = message.trim().length > 0 || files.length > 0;
   const [filePreviews, setFilePreviews] = useState<string[]>([]);
   const [isFileDrag, setIsFileDrag] = useState(false);
   const [suggestionKind, setSuggestionKind] = useState<keyof typeof suggestionTitles>("command");
@@ -202,15 +202,14 @@ function InputContainer({
   const addFiles = (incoming: File[]) => {
     if (isGenerating || incoming.length === 0) return;
 
-    for (const file of incoming) {
-      if (!SUPPORTED_TYPES.includes(file.type)) {
-        toast.error("Unsupported File Type", { duration: 3000 });
-        return;
-      }
-      if (file.size > MAX_UPLOAD_SIZE) {
-        toast.error("File Size Exceeded", { duration: 3000 });
-        return;
-      }
+    const errors = incoming.flatMap((file) => {
+      if (!SUPPORTED_TYPES.includes(file.type)) return [`${file.name} has an unsupported file type.`];
+      if (file.size > MAX_UPLOAD_SIZE) return [`${file.name} exceeds the 5 MB upload limit.`];
+      return [];
+    });
+    if (errors.length) {
+      for (const error of errors) toast.error(error, { duration: 3000 });
+      return;
     }
 
     setFiles((prev) => [...prev, ...incoming]);

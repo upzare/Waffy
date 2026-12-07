@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { ExternalLink, Eye, EyeOff } from "lucide-react";
-import { hasApiKey, PROVIDERS } from "../providers";
+import { hasApiKey, PROVIDERS } from "@/lib/llm/providers";
 import type { ApiKeys } from "@/types";
 import { badgeOff, badgeOn, monoInput, revealButton } from "../styles";
 

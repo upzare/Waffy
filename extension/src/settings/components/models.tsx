@@ -4,6 +4,7 @@ import {
   CUSTOM_MODEL_OPTION,
   getStageConfig,
   isPresetModel,
+  MODEL_STAGE_LABELS,
   PROVIDER_MODELS,
 } from "@/lib/llm/model";
 import { getFeatureFlags, isStageEnabled } from "@/lib/features";
@@ -14,7 +15,7 @@ import {
   hasApiKey,
   isCustomApiReady,
   PROVIDERS,
-} from "../providers";
+} from "@/lib/llm/providers";
 import BrowserAISection from "./browser-ai";
 import type { ApiKeys, ModelConfig, Settings, StageId } from "@/types";
 import { alertInfo, fieldLabel, monoInput, selectInput } from "../styles";
@@ -29,7 +30,6 @@ interface ModelsSectionProps {
 
 interface StageConfig {
   id: StageId;
-  label: string;
   description: string;
   recommendation?: React.ReactNode;
 }
@@ -49,7 +49,6 @@ const STAGE_GROUPS: StageGroup[] = [
     stages: [
       {
         id: "base",
-        label: "Base Model",
         description: "The default model for chat and everything else.",
         recommendation: (
           <>
@@ -60,7 +59,6 @@ const STAGE_GROUPS: StageGroup[] = [
       },
       {
         id: "search",
-        label: "Search Model",
         description: "Searches the web and answers the user's query.",
         recommendation: (
           <>Browser models is fine here, or use a fast cloud model for better quality.</>
@@ -68,7 +66,6 @@ const STAGE_GROUPS: StageGroup[] = [
       },
       {
         id: "research",
-        label: "Research Model",
         description: "Deep research and synthesis using the current page as source.",
         recommendation: (
           <>
@@ -79,7 +76,6 @@ const STAGE_GROUPS: StageGroup[] = [
       },
       {
         id: "computer",
-        label: "Computer Model",
         description: "Runs the /computer agent.",
       },
     ],
@@ -90,12 +86,10 @@ const STAGE_GROUPS: StageGroup[] = [
     stages: [
       {
         id: "t1",
-        label: "Planning Model",
         description: "Analyzes prompts and generates a plan for the automation task.",
       },
       {
         id: "t2",
-        label: "Execution Model",
         description: "Performs the automation task based on the generated plan.",
         recommendation: (
           <>
@@ -107,21 +101,15 @@ const STAGE_GROUPS: StageGroup[] = [
       },
       {
         id: "t3",
-        label: "Output Model",
         description: "Verifies the task completion and summarizes the result.",
       },
       {
         id: "step",
-        label: "Step Model",
         description: "Creates short labels for each execution step.",
       },
     ],
   },
 ];
-
-export const MODEL_STAGE_LABELS = Object.fromEntries(
-  STAGE_GROUPS.flatMap(({ stages }) => stages.map(({ id, label }) => [id, label]))
-) as Record<StageId, string>;
 
 const ModelsSection: React.FC<ModelsSectionProps> = ({
   settings,
@@ -160,7 +148,7 @@ const ModelsSection: React.FC<ModelsSectionProps> = ({
     setExpandedStages((prev) => ({ ...prev, [stage]: !prev[stage] }));
   };
 
-  const renderStageCard = ({ id, label, description, recommendation }: StageConfig) => {
+  const renderStageCard = ({ id, description, recommendation }: StageConfig) => {
     const config = getStageConfig(settings.models, id);
     const provider = configuredProviders.find(({ id }) => id === config.provider);
     const isBrowserAI = provider?.id === "browser-ai";
@@ -187,7 +175,7 @@ const ModelsSection: React.FC<ModelsSectionProps> = ({
           aria-expanded={isExpanded}
         >
           <div className="min-w-0 flex-1">
-            <span className="text-sm font-bold tracking-[-0.02em]">{label}</span>
+            <span className="text-sm font-bold tracking-[-0.02em]">{MODEL_STAGE_LABELS[id]}</span>
             <p className="mt-0.5 text-xs leading-snug text-text-muted">{description}</p>
           </div>
           <div className="flex w-full items-center gap-2 sm:w-auto sm:shrink-0">

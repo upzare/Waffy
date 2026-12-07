@@ -14,9 +14,6 @@ export const monoInput = `${textInput} font-mono placeholder:font-sans`;
 
 export const selectInput = `${monoInput} cursor-pointer appearance-none pr-10`;
 
-export const alertError =
-  "flex items-center gap-2 rounded-2xl border border-red-border bg-red-dim px-4 py-3 text-sm text-red";
-
 export const alertInfo =
   "flex items-start gap-2 rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm leading-relaxed text-white/60 [&_strong]:font-semibold [&_strong]:text-white [&_svg]:mt-0.5 [&_svg]:shrink-0 [&_svg]:text-[#00ff00]";
 
