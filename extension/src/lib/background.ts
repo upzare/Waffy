@@ -27,6 +27,7 @@ import {
   parseAppSettings,
   POSTHOG_DISTINCT_ID_KEY,
 } from "./client";
+import { removeDownloadedMemoryModel } from "./migrations/remove-downloaded-memory-model";
 
 const webRequests = new Map<string, AbortController>();
 
@@ -129,7 +130,12 @@ Browser.runtime.onInstalled.addListener(async (details) => {
     if (details.reason === "install") {
       await Browser.tabs.create({ url: Browser.runtime.getURL("setup.html") });
     } else if (details.reason === "update") {
-      await migrateAppSettings();
+      await Promise.all([
+        migrateAppSettings(),
+        removeDownloadedMemoryModel().catch((error) =>
+          console.warn("Could not remove downloaded memory model files:", error)
+        ),
+      ]);
       if (await releaseNotesAvailable()) {
         await Browser.tabs.create({ url: Browser.runtime.getURL("release.html") });
       }
