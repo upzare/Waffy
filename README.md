@@ -124,6 +124,8 @@ The build writes the unpacked extension to `build/` and a `<name>-<version>.zip`
 
 The first build downloads the pinned Debian image, verifies its SHA-256 hash, and caches it in `extension/.cache/unkernel/`. Webpack includes the Debian image, the Unkernel WebAssembly kernel, and the SDK and its workers in both outputs. The installed extension boots from those packaged files.
 
+The first build also downloads the pinned `all-MiniLM-L6-v2` files, verifies their SHA-256 hashes, and caches them in `extension/.cache/memory-model/`. Both outputs include the model and tokenizer for offline memory embeddings.
+
 ### Load the unpacked extension
 
 1. Open `chrome://extensions`, `edge://extensions`, or `brave://extensions`.
@@ -166,7 +168,7 @@ build/                     Production output (load this unpacked)
 
 ## Privacy
 
-Waffy stores API keys, settings, and MCP credentials in extension storage. Chat history, imported Skills, and saved memory are stored in IndexedDB. Waffy computes memory embeddings on your device with `all-MiniLM-L6-v2`.
+Waffy stores API keys, settings, and MCP credentials in extension storage. Chat history, imported Skills, and saved memory are stored in IndexedDB. Waffy computes memory embeddings on your device with the bundled `all-MiniLM-L6-v2` model.
 
 Built-in Browser AI runs on your device. If you choose a cloud model, requests go directly from your browser to the provider with the context needed for the task, which can include page content, screenshots, selected text, skill instructions, or recalled facts. Web search sends queries to DuckDuckGo. Connected MCP servers receive the arguments for their tool calls, and tool results can be sent to your chosen model.
 

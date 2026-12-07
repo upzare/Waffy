@@ -12,6 +12,7 @@ import ZipPlugin from "zip-webpack-plugin";
 import LicensePlugin from "webpack-license-plugin";
 import ReactRefreshTypeScript from "react-refresh-typescript";
 import { defineReactCompilerLoaderOption, reactCompilerLoader } from "react-compiler-webpack";
+import { prepareMemoryModelAssets } from "./build-tools/memory-model-assets.ts";
 import { prepareUnkernelAssets } from "./build-tools/unkernel-assets.ts";
 
 const EXTENSION_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -246,6 +247,11 @@ if (process.env.NODE_ENV === "development") {
 }
 
 export default async function configure(): Promise<webpack.Configuration> {
+  const [memoryModelAssets, unkernelAssets] = await Promise.all([
+    prepareMemoryModelAssets(),
+    prepareUnkernelAssets(),
+  ]);
+
   return {
     ...config,
     plugins: [
@@ -257,11 +263,12 @@ export default async function configure(): Promise<webpack.Configuration> {
             force: true,
             globOptions: { ignore: ["**/.DS_Store"] },
           },
+          { from: path.resolve(ROOT_DIR, "LICENSE"), to: "LICENSE", toType: "file" },
           ...ONNX_WASM_FILES.map((file) => ({
             from: path.join(ONNX_DIST, file),
             to: `ort/${file}`,
           })),
-          ...(await prepareUnkernelAssets()).map((asset) => ({
+          ...[...memoryModelAssets, ...unkernelAssets].map((asset) => ({
             ...asset,
             toType: "file" as const,
           })),
