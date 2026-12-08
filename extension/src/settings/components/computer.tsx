@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Monitor, Power, Terminal, Play, RotateCw } from "lucide-react";
+import toast from "react-hot-toast";
 import { debian, kernelVersion, unkernelReleaseUrl } from "@/lib/computer/boot-library";
 import { networkModes, type ComputerSettings } from "@/lib/computer/config";
 import type { ComputerConnection } from "@/lib/computer/connection";
@@ -12,6 +13,7 @@ import {
   type ComputerState,
   type PowerAction,
 } from "@/lib/computer/protocol";
+import { openComputerTab } from "@/lib/computer/tabs";
 import { errorMessage } from "@/lib/errors";
 import {
   badgeOff,
@@ -108,6 +110,10 @@ export default function ComputerSection({
     if (connection) run(() => connection.request({ type: "power", action }));
   }
 
+  function openView(page: string) {
+    void openComputerTab(page).catch(() => toast.error("Couldn't open the computer view."));
+  }
+
   if (!settings) {
     return (
       !loadError && (
@@ -169,16 +175,16 @@ export default function ComputerSection({
               </Action>
             </>
           )}
-          <UtilityLink href={computerConsolePage}>
+          <Action click={() => openView(computerConsolePage)}>
             <Terminal size={15} aria-hidden />
             Console
-          </UtilityLink>
+          </Action>
           {(state?.hardware?.display ??
             (savedSettings?.screen.enabled || savedSettings?.screen.gpu)) && (
-            <UtilityLink href={computerDisplayPage}>
+            <Action click={() => openView(computerDisplayPage)}>
               <Monitor size={15} aria-hidden />
               Display
-            </UtilityLink>
+            </Action>
           )}
         </div>
         {feedback && (

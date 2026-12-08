@@ -13,6 +13,7 @@ import {
   computerHost,
   computerPreviewPage,
 } from "./protocol";
+import { openComputerTab } from "./tabs";
 
 export function registerComputerListeners() {
   const root = chrome.runtime.getURL("");
@@ -76,7 +77,7 @@ export function registerComputerListeners() {
           operation = saveDeviceBinding(message.binding);
           break;
         case "computer:open-console":
-          operation = chrome.tabs.create({ url: chrome.runtime.getURL(computerConsolePage) });
+          operation = openComputerTab(computerConsolePage);
           break;
         default:
           return;

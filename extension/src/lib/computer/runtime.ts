@@ -20,6 +20,7 @@ import {
   type ComputerState,
   type HostEvent,
   type PowerAction,
+  type ReadConsole,
   type ScreenInput,
 } from "./protocol";
 import { unkernel } from "./sdk";
@@ -27,6 +28,7 @@ import { Devices } from "./devices";
 import { ComputerJobs } from "./jobs";
 import { bootComputer } from "./kernel";
 import { ComputerStorage } from "./storage";
+import { TerminalOutput, waitForOutputChange } from "./terminal-output";
 
 export type ViewRole =
   "settings" | "setup" | "agent" | "command-output" | "console" | "display" | "preview";
@@ -37,6 +39,7 @@ export interface Client {
   channelName: string;
   send(event: HostEvent): void;
   consoleBoot?: number;
+  consoleReclaimed?: boolean;
 }
 
 type Running = Awaited<ReturnType<typeof bootComputer>> & {
@@ -113,7 +116,9 @@ export class ComputerRuntime {
   #running?: Running;
   #pendingBoot?: { controller: AbortController; kernel: Promise<WorkerKernel> };
   #bootSerial = 0;
-  #terminal = "";
+  #terminal = new TerminalOutput();
+  #consoleOwner?: Client;
+  #consoleChanged = new Set<() => void>();
   #log = "";
   #identityWrites = Promise.resolve();
   #bridge?: { owner: Client; close: () => void };
@@ -145,9 +150,10 @@ export class ComputerRuntime {
   connect(client: Client) {
     this.#clients.add(client);
     client.send({ type: "state", state: this.#state });
-    void this.#initialize().catch(() => {});
+    void this.#initialize().catch(() => { });
     return () => {
       this.#clients.delete(client);
+      if (this.#consoleOwner === client) this.#setConsoleOwner();
       if (client.role === "display") this.#running?.vm.evdev?.releaseAll();
       if (this.#bridge?.owner === client) {
         const bluetooth = this.#running?.vm.bluetooth;
@@ -196,8 +202,8 @@ export class ComputerRuntime {
   #serialize<T>(work: () => Promise<T>) {
     const task = this.#queue.then(work);
     this.#queue = task.then(
-      () => {},
-      () => {}
+      () => { },
+      () => { }
     );
     return task;
   }
@@ -228,7 +234,7 @@ export class ComputerRuntime {
       });
     this.#pendingBoot = { controller, kernel };
     // Power controls acknowledge that boot was scheduled. Commands can wait for the same boot.
-    void kernel.catch(() => {});
+    void kernel.catch(() => { });
     return kernel;
   }
 
@@ -243,7 +249,8 @@ export class ComputerRuntime {
 
   async #start(signal: AbortSignal) {
     this.#log = "";
-    this.#terminal = "";
+    const terminal = new TerminalOutput();
+    this.#terminal = terminal;
     const { record, limits } = await bootSettings();
     this.#current = record;
     const storage = this.#storage!;
@@ -262,7 +269,9 @@ export class ComputerRuntime {
       onTailnet: (event) => this.#tailnet(event, settings.network.authKey),
       onOutput: (bytes) => {
         const text = decoder.decode(bytes, { stream: true });
-        this.#terminal = (this.#terminal + text).slice(-128_000);
+        if (!text || this.#terminal !== terminal) return;
+        terminal.append(text);
+        for (const notify of this.#consoleChanged) notify();
         for (const client of this.#clients)
           if (client.consoleBoot === this.#bootSerial) client.send({ type: "console", text });
       },
@@ -304,7 +313,7 @@ export class ComputerRuntime {
       this.#log = (this.#log + "\n" + errorMessage(error)).slice(-80_000);
     });
     if (settings.boot.openConsole && ![...this.#clients].some(({ role }) => role === "console")) {
-      void chrome.runtime.sendMessage({ type: "computer:open-console" }).catch(() => {});
+      void chrome.runtime.sendMessage({ type: "computer:open-console" }).catch(() => { });
     }
     return vm;
   }
@@ -330,6 +339,7 @@ export class ComputerRuntime {
     this.#bridge?.close();
     this.#bridge = undefined;
     this.#running = undefined;
+    this.#setConsoleOwner();
     this.#publish({
       phase: error ? "failed" : "stopped",
       error,
@@ -354,11 +364,12 @@ export class ComputerRuntime {
     if (pending && !this.#running) {
       this.#publish({ phase: "stopping" });
       pending.controller.abort();
-      await pending.kernel.catch(() => {});
+      await pending.kernel.catch(() => { });
     }
     const running = this.#running;
     if (!running) return;
     this.#publish({ phase: "stopping" });
+    this.#setConsoleOwner();
     if (!(await running.vm.sync({ timeout: 5_000 }).catch(() => false))) {
       this.#publish({ diskNotice: "The guest did not confirm that all disk writes finished." });
     }
@@ -375,8 +386,12 @@ export class ComputerRuntime {
     }
     const vm = this.#running?.vm;
     if (!vm) return;
-    if (client.role === "console") {
-      if (event.type === "console-input") vm.write(event.text);
+    if (
+      client.role === "console" &&
+      client.consoleBoot === this.#bootSerial &&
+      this.#state.phase === "running"
+    ) {
+      if (event.type === "console-input" && !this.#consoleOwner) vm.write(event.text);
       if (event.type === "console-size") vm.resize(event.cols, event.rows);
     }
     if (client.role === "display" && event.type === "screen-input")
@@ -415,16 +430,23 @@ export class ComputerRuntime {
 
   async request(client: Client, command: ComputerCommand): Promise<CommandResult> {
     await this.#initialize();
-    if (client.role === "agent") return this.#agent(command);
+    if (client.role === "agent") return this.#agent(client, command);
     if (client.role === "settings") return this.#settings(client, command);
     if (client.role === "setup" && command.type === "power" && command.action === "start") {
       await this.#runningKernel();
       return this.#publicStatus();
     }
     const vm = this.#running?.vm;
-    if (client.role === "console" && command.type === "console-open" && vm) {
-      client.consoleBoot = this.#bootSerial;
-      return this.#terminal;
+    if (client.role === "console" && this.#state.phase === "running") {
+      if (command.type === "console-open") {
+        client.consoleBoot = this.#bootSerial;
+        return this.#terminal.text;
+      }
+      if (command.type === "console-reclaim" && client.consoleBoot === this.#bootSerial) {
+        if (this.#consoleOwner) this.#consoleOwner.consoleReclaimed = true;
+        this.#setConsoleOwner();
+        return;
+      }
     }
     if (client.role === "display" && command.type === "display-frame" && vm) {
       const gpu = vm.gl?.gpu?.scanout;
@@ -446,7 +468,7 @@ export class ComputerRuntime {
     throw new Error("This action is unavailable in this computer view.");
   }
 
-  async #agent(command: ComputerCommand): Promise<CommandResult> {
+  async #agent(client: Client, command: ComputerCommand): Promise<CommandResult> {
     switch (command.type) {
       case "computer-status":
         return this.#publicStatus();
@@ -460,8 +482,15 @@ export class ComputerRuntime {
         return this.#jobs.write(command.id, command.data, command.eof);
       case "computer-signal":
         return this.#jobs.signal(command.id, command.signal);
-      case "computer-console":
-        return { output: this.#terminal.slice(-12_000) };
+      case "computer-console-read":
+        return this.#readConsole(client, command);
+      case "computer-console-control":
+        if (command.action === "take") return this.#takeConsole(client);
+        if (this.#consoleOwner === client) this.#setConsoleOwner();
+        return;
+      case "computer-console-input":
+        this.#requireConsoleOwner(client).vm.write(command.text);
+        return;
       case "computer-run": {
         const job = this.#jobs.start(command, (signal) => this.#runningKernel(signal));
         if (command.target) {
@@ -494,6 +523,44 @@ export class ComputerRuntime {
       default:
         throw new Error("This action is unavailable to the computer agent.");
     }
+  }
+
+  #setConsoleOwner(owner?: Client) {
+    if (this.#consoleOwner === owner) return;
+    this.#consoleOwner = owner;
+    this.#publish({ consoleLocked: Boolean(owner) });
+    for (const notify of this.#consoleChanged) notify();
+  }
+
+  #checkConsoleAccess(client: Client) {
+    if (!this.#clients.has(client)) throw new Error("The computer connection closed.");
+    if (client.consoleReclaimed) throw new Error("The user took back control of the console.");
+    if (this.#consoleOwner && this.#consoleOwner !== client)
+      throw new Error("Another computer turn has control of the console.");
+  }
+
+  #requireConsoleOwner(client: Client) {
+    this.#checkConsoleAccess(client);
+    if (this.#consoleOwner !== client) throw new Error("Take control of the console first.");
+    return this.#requireRunning();
+  }
+
+  async #takeConsole(client: Client) {
+    this.#checkConsoleAccess(client);
+    const vm = await this.#runningKernel();
+    this.#checkConsoleAccess(client);
+    if (this.#requireRunning().vm !== vm) throw new Error("The computer restarted.");
+    this.#setConsoleOwner(client);
+    return this.#terminal.recent();
+  }
+
+  async #readConsole(client: Client, { offset, waitMs }: ReadConsole) {
+    this.#checkConsoleAccess(client);
+    const page = offset === undefined ? this.#terminal.recent() : this.#terminal.read(offset);
+    if (!waitMs || page.text || this.#consoleOwner !== client) return page;
+    await waitForOutputChange(this.#consoleChanged, waitMs);
+    this.#requireConsoleOwner(client);
+    return this.#terminal.read(page.nextOffset);
   }
 
   #requireRunning() {
@@ -535,7 +602,7 @@ export class ComputerRuntime {
       case "power":
         return this.#power(command.action);
       case "diagnostics":
-        return { log: this.#log + "\n" + this.#terminal, cmdline: this.#running?.vm.cmdline };
+        return { log: this.#log + "\n" + this.#terminal.text, cmdline: this.#running?.vm.cmdline };
       case "disk-status":
         return storage.diskInfo(this.#running?.vm);
       case "disk-export":

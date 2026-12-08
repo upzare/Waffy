@@ -6,10 +6,12 @@ import { secondaryButton } from "@/settings/styles";
 export function ComputerView({
   title,
   status,
+  actions,
   children,
 }: {
   title: string;
   status?: string;
+  actions?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -26,9 +28,12 @@ export function ComputerView({
             )}
           </div>
         </div>
-        <a className={secondaryButton} href={computerSettingsUrl}>
-          Computer Settings
-        </a>
+        <div className="flex flex-wrap gap-2">
+          {actions}
+          <a className={secondaryButton} href={computerSettingsUrl}>
+            Computer Settings
+          </a>
+        </div>
       </header>
       {children}
     </main>

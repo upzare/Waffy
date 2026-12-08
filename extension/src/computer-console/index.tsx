@@ -5,6 +5,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { ComputerView } from "../components/computer-view";
 import { useComputerConnection } from "@/lib/computer/hooks";
 import { errorMessage } from "@/lib/errors";
+import { secondaryButton } from "@/settings/styles";
 import "@xterm/xterm/css/xterm.css";
 import "@/stylesheets/globals.css";
 
@@ -24,6 +25,7 @@ function Console() {
     },
   });
   const bootId = state?.phase === "running" ? state.bootId : undefined;
+  const locked = Boolean(state?.consoleLocked);
 
   useEffect(() => {
     setError("");
@@ -70,17 +72,44 @@ function Console() {
     };
   }, [connection, bootId]);
 
+  useEffect(() => {
+    if (terminal.current) terminal.current.options.disableStdin = locked;
+  }, [connection, bootId, locked]);
+
+  function reclaimConsole() {
+    if (!connection) return;
+    setError("");
+    void connection.request({ type: "console-reclaim" }).then(
+      () => terminal.current?.focus(),
+      (error) => setError(errorMessage(error))
+    );
+  }
+
   const status =
     error ||
     connectionError ||
     state?.error ||
     (state?.phase === "starting"
       ? "Starting…"
-      : bootId !== undefined
-        ? ""
-        : "Start the computer from Settings to use its console.");
+      : bootId === undefined
+        ? "Start the computer from Settings to use its console."
+        : locked
+          ? "Agent has control. Keyboard input is paused."
+          : "");
   return (
-    <ComputerView title="Console" status={status}>
+    <ComputerView
+      title="Console"
+      status={status}
+      actions={
+        locked &&
+        connection &&
+        bootId !== undefined && (
+          <button type="button" className={secondaryButton} onClick={reclaimConsole}>
+            Take back control
+          </button>
+        )
+      }
+    >
       <div className="min-h-0 flex-1 overflow-hidden bg-[#070807] p-3" aria-label="Linux terminal">
         <div ref={area} className="h-full" />
       </div>

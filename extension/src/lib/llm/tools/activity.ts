@@ -10,24 +10,30 @@ export function getToolActivityLabel(toolName: string): string {
       return "Capturing page screenshot...";
     case "getPageInfo":
       return "Checking page information...";
-    case "computerRun":
+    case "status":
+      return "Checking computer status...";
+    case "runCommand":
       return "Starting a Linux command...";
-    case "computerControl":
+    case "power":
       return "Changing the computer's power state...";
-    case "computerRead":
-    case "computerConsole":
-      return "Reading terminal output...";
-    case "computerOpenConsole":
+    case "readJob":
+      return "Reading job output...";
+    case "readConsole":
+      return "Reading console output...";
+    case "openConsole":
       return "Opening the console...";
-    case "computerOpenDisplay":
+    case "controlConsole":
+      return "Switching console control...";
+    case "openDisplay":
       return "Opening the display...";
-    case "computerJobs":
+    case "listJobs":
       return "Listing computer jobs...";
-    case "computerInput":
+    case "writeJob":
+    case "writeConsole":
       return "Sending terminal input...";
-    case "computerSignal":
-      return "Stopping a command...";
-    case "computerFetch":
+    case "signalJob":
+      return "Sending a signal to the job...";
+    case "fetchLocal":
       return "Checking the guest server...";
     default:
       return "Working...";

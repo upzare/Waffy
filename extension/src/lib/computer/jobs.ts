@@ -1,42 +1,9 @@
 import { errorMessage } from "@/lib/errors";
 import type { Pty, Subprocess, WorkerKernel } from "unkernel/web";
-import {
-  type ComputerJob,
-  type JobOutput,
-  type JobSignal,
-  type ReadJob,
-  type RunCommand,
-} from "./protocol";
+import { type ComputerJob, type JobSignal, type ReadJob, type RunCommand } from "./protocol";
+import { TerminalOutput, waitForOutputChange } from "./terminal-output";
 
-const retainedOutput = 128_000;
-const readSize = 8_000;
 const retainedJobs = 32;
-
-class TerminalOutput {
-  #text = "";
-  #offset = 0;
-
-  append(text: string) {
-    this.#text += text;
-    const overflow = this.#text.length - retainedOutput;
-    if (overflow > 0) {
-      this.#offset += overflow;
-      this.#text = this.#text.slice(overflow);
-    }
-  }
-
-  read(offset = 0): JobOutput {
-    const availableThrough = this.#offset + this.#text.length;
-    const start = Math.max(this.#offset, Math.min(offset, availableThrough));
-    const text = this.#text.slice(start - this.#offset, start - this.#offset + readSize);
-    return {
-      text,
-      nextOffset: start + text.length,
-      availableThrough,
-      truncated: offset < this.#offset,
-    };
-  }
-}
 
 interface Job {
   status: ComputerJob;
@@ -92,15 +59,7 @@ export class ComputerJobs {
     });
     const current = result();
     if (!waitMs || !active(job) || current.stdout.text || current.stderr.text) return current;
-    await new Promise<void>((resolve) => {
-      const timer = setTimeout(done, Math.min(waitMs, 5_000));
-      function done() {
-        clearTimeout(timer);
-        job.changed.delete(done);
-        resolve();
-      }
-      job.changed.add(done);
-    });
+    await waitForOutputChange(job.changed, waitMs);
     return result();
   }
 

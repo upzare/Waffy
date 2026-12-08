@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { defaultRehypePlugins, Streamdown } from "streamdown";
 import { code } from "@streamdown/code";
+import toast from "react-hot-toast";
 import { DropdownSteps } from "../components/dropdown-steps";
 import {
   ChevronDown,
@@ -19,6 +20,7 @@ import {
   computerDisplayPage,
   computerPreviewPage,
 } from "@/lib/computer/protocol";
+import { openComputerTab } from "@/lib/computer/tabs";
 import type { Message } from "@/types";
 
 interface RenderResponseProps {
@@ -248,19 +250,21 @@ const RenderResponse = ({
   return (
     <div className="w-full">
       {computerCommandsUrl && (
-        <a
-          href={computerCommandsUrl}
-          target="_blank"
-          rel="noreferrer"
-          aria-label="View Commands"
-          className="mb-3 flex w-full items-center justify-between gap-2 rounded-lg border border-border bg-black/60 p-3 text-xs text-white transition-colors duration-300 hover:bg-black/70 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white/60"
+        <button
+          type="button"
+          onClick={() => {
+            void openComputerTab(computerCommandsUrl).catch(() =>
+              toast.error("Couldn't open commands.")
+            );
+          }}
+          className="mb-3 flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-border bg-black/60 p-3 text-left text-xs text-white transition-colors duration-300 hover:bg-black/70 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white/60"
         >
           <span className="flex min-w-0 items-center gap-2">
             <Terminal size={16} className="shrink-0" aria-hidden />
             View Commands
           </span>
           <ExternalLink size={16} className="shrink-0" aria-hidden />
-        </a>
+        </button>
       )}
       <MarkdownContent isAnimating={isInitial}>{content?.response}</MarkdownContent>
 

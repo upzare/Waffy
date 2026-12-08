@@ -65,6 +65,8 @@ Waffy provisions one local ARM64 Debian computer on installation. First-run setu
 
 Use `/computer` to have Waffy run tasks in the guest. For example, ask it to clone a repository into its home directory, install dependencies, run tests, and start a local service. Commands return a job ID and run while the agent does other work. The side panel shows each command, recent output, and its exit status, and saves them with the conversation. The agent can read new output, send terminal input, interrupt jobs, and check a guest web server. The guest and active jobs can continue after the chat panel closes while Chrome stays open.
 
+To share a shell with the agent, ask it to work in the live console and hand it back when finished. Open **Settings → Computer → Console** to watch the output. Keyboard input pauses while the agent has control. It returns when the agent finishes or you select **Stop** in chat. You can also use **Take back control** in the console.
+
 Offline is the default network in setup. For `git clone`, package installation, or tools such as OpenCode, choose a network in setup or in **Settings → Computer → Networking**. Reboot the computer after changing its network in Settings. The guest uses its own credentials. Computer mode uses Chrome's connection for web searches and page fetches when Search Mode is enabled.
 
 Configure the required **Computer Model** in **Settings → Models**.

@@ -16,6 +16,7 @@ type Phase = "stopped" | "starting" | "running" | "stopping" | "failed";
 export interface ComputerState {
   phase: Phase;
   bootId?: number;
+  consoleLocked?: boolean;
   hardware?: {
     cpus: number;
     memoryMiB: number;
@@ -70,6 +71,11 @@ export interface ReadJob {
   waitMs?: number;
 }
 
+export interface ReadConsole {
+  offset?: number;
+  waitMs?: number;
+}
+
 export type JobResult = { job: ComputerJob; stdout: JobOutput; stderr: JobOutput };
 export type JobSignal = "SIGINT" | "SIGTERM" | "SIGKILL";
 
@@ -108,6 +114,7 @@ interface Commands {
   "device-detach": [{ kind: "usb" | "serial"; slot: number }, void];
   "bluetooth-connect": [object, void];
   "console-open": [object, string];
+  "console-reclaim": [object, void];
   "display-frame": [{ since?: string }, { revision: string; frame?: DisplayFrame | null }];
   "preview-fetch": [{ path: string }, GuestResponse];
   "computer-status": [object, ComputerStatus];
@@ -116,7 +123,9 @@ interface Commands {
   "computer-read": [ReadJob, JobResult];
   "computer-input": [{ id: string; data?: string; eof?: boolean }, void];
   "computer-signal": [{ id: string; signal: JobSignal }, ComputerJob];
-  "computer-console": [object, { output: string }];
+  "computer-console-read": [ReadConsole, JobOutput];
+  "computer-console-control": [{ action: "take" | "release" }, JobOutput | void];
+  "computer-console-input": [{ text: string }, void];
   "computer-fetch": [
     { port: number; path: string },
     { status: number; contentType: string; text?: string; truncated: boolean; previewUrl: string },
