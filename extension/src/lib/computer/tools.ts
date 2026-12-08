@@ -12,12 +12,7 @@ import {
   type RunCommand,
 } from "./protocol";
 import { errorMessage, toolError } from "@/lib/errors";
-import { BASE_TOOLS } from "@/lib/llm/tools/base";
-import {
-  browserToolHandlers,
-  type BrowserToolResult,
-  type ToolHandlers,
-} from "@/lib/llm/tools/handlers/common";
+import type { BrowserToolResult, ToolHandlers } from "@/lib/llm/tools/handlers/common";
 
 const jobId = z.uuid().describe("Job ID from runCommand or listJobs.");
 
@@ -120,8 +115,6 @@ export const COMPUTER_TOOLS = {
       path: z.string().max(4_096).describe("Path such as / or /health."),
     }),
   }),
-  webSearch: BASE_TOOLS.webSearch,
-  webFetch: BASE_TOOLS.webFetch,
 };
 
 export interface ComputerCommandTracker {
@@ -207,8 +200,6 @@ export function createComputerToolSession(signal: AbortSignal, tracker?: Compute
 
   return {
     handlers: {
-      webSearch: browserToolHandlers.webSearch,
-      webFetch: browserToolHandlers.webFetch,
       status: vmTool("computer-status"),
       power: vmTool("power"),
       runCommand,

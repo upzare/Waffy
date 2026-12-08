@@ -72,8 +72,7 @@ export async function* streamResponse({
       onToolStart: onToolActivity,
     })
     : undefined;
-  const computer =
-    mode === "computer" ? createComputerToolSession(abortSignal, computerCommandTracker) : undefined;
+  const computer = mode === "computer" ? createComputerToolSession(abortSignal, computerCommandTracker) : undefined;
   const automation = mode === "t2";
 
   try {
@@ -92,7 +91,7 @@ export async function* streamResponse({
     const toolStepLimit = mcp || memoryEnabled ? MAX_SDK_TOOL_STEPS : 1;
     const stepLimit = stepCountIs(toolStepLimit + 1);
     const executeTools = createToolExecutor({
-      handlers: computer?.handlers ?? config.handlers,
+      handlers: { ...config.handlers, ...computer?.handlers },
       automation,
       browserAI: stageConfig.provider === "browser-ai",
       mcp,

@@ -29,15 +29,19 @@ interface ModeConfig {
   toolFeatures?: Partial<Record<string, keyof FeatureFlags>>;
 }
 
+const baseToolConfig = {
+  tools: BASE_TOOLS,
+  handlers: browserToolHandlers,
+  toolFeatures: {
+    webSearch: "featureSearch",
+    webFetch: "featureSearch",
+  },
+} satisfies Omit<ModeConfig, "prompt">;
+
 export const MODES: Record<StreamMode, ModeConfig> = {
   base: {
-    tools: BASE_TOOLS,
-    handlers: browserToolHandlers,
+    ...baseToolConfig,
     prompt: PROMPTS.base,
-    toolFeatures: {
-      webSearch: "featureSearch",
-      webFetch: "featureSearch",
-    },
   },
   search: {
     tools: SEARCH_TOOLS,
@@ -50,12 +54,9 @@ export const MODES: Record<StreamMode, ModeConfig> = {
     prompt: PROMPTS.research,
   },
   computer: {
-    tools: COMPUTER_TOOLS,
+    ...baseToolConfig,
+    tools: { ...baseToolConfig.tools, ...COMPUTER_TOOLS },
     prompt: PROMPTS.computer,
-    toolFeatures: {
-      webSearch: "featureSearch",
-      webFetch: "featureSearch",
-    },
   },
   t1: {
     tools: {},
