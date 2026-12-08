@@ -36,6 +36,10 @@ export function listConversations(): Promise<Conversation[]> {
   return db.conversations.orderBy("timestamp").reverse().toArray();
 }
 
+export function getConversation(id: string): Promise<Conversation | undefined> {
+  return db.conversations.get(id);
+}
+
 export function createConversation(id: string): Promise<string> {
   return db.conversations.add({
     id,

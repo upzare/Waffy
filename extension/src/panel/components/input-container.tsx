@@ -6,6 +6,7 @@ import type { InputContainerProps } from "../../types";
 import { getSlashCommands, SLASH_MARKUP } from "../utils/slash-commands";
 import { SKILL_MARKUP } from "../utils/skill-mentions";
 import { LITERAL_TEXT_MARKUP, literalCharacter } from "../utils/literal-text";
+import { attachmentError } from "../utils/file-handler";
 import { useWindowTabs } from "../hooks/use-window-tabs";
 import {
   MENTION_CHIP_COMPOSER_CLASS,
@@ -14,9 +15,6 @@ import {
   PAGE_MARKUP,
   type WindowPage,
 } from "../utils/page-mentions";
-
-const SUPPORTED_TYPES = ["image/jpeg", "image/png", "image/gif", "text/plain", "application/pdf"];
-const MAX_UPLOAD_SIZE = 5 * 1024 * 1024;
 
 const INPUT_CLASS = "box-border max-h-50 min-h-12 w-full resize-none border-none bg-transparent py-3.5 pr-18 pl-2.5 caret-current outline-none text-[0.9rem] text-white placeholder:text-[0.875rem] placeholder:text-white/40 [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar]:bg-[#22222299] [&::-webkit-scrollbar-thumb]:bg-white/30";
 
@@ -108,6 +106,7 @@ function InputContainer({
   fileInputRef,
   message,
   files,
+  acceptedFileTypes,
   inputResetKey,
   features,
   skills,
@@ -202,17 +201,14 @@ function InputContainer({
   const addFiles = (incoming: File[]) => {
     if (isGenerating || incoming.length === 0) return;
 
-    const errors = incoming.flatMap((file) => {
-      if (!SUPPORTED_TYPES.includes(file.type)) return [`${file.name} has an unsupported file type.`];
-      if (file.size > MAX_UPLOAD_SIZE) return [`${file.name} exceeds the 5 MB upload limit.`];
-      return [];
-    });
-    if (errors.length) {
-      for (const error of errors) toast.error(error, { duration: 3000 });
-      return;
+    const accepted: File[] = [];
+    for (const file of incoming) {
+      const error = attachmentError(file, acceptedFileTypes);
+      if (error) toast.error(error, { duration: 3000 });
+      else accepted.push(file);
     }
 
-    setFiles((prev) => [...prev, ...incoming]);
+    if (accepted.length) setFiles((prev) => [...prev, ...accepted]);
   };
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -442,7 +438,7 @@ function InputContainer({
                 type="file"
                 hidden
                 multiple
-                accept={SUPPORTED_TYPES.join(",")}
+                accept={acceptedFileTypes.join(",")}
                 onChange={handleFileUpload}
               />
               <button

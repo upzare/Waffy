@@ -4,90 +4,10 @@ import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createXai } from "@ai-sdk/xai";
 import { createGroq } from "@ai-sdk/groq";
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
-import type { LanguageModel } from "ai";
-import type {
-  ApiKeys,
-  CustomApiConfig,
-  ModelConfig,
-  ProviderId,
-  StageId,
-} from "@/types";
+import type { LanguageModel, ModelMessage, UserModelMessage } from "ai";
+import type { ApiKeys, CustomApiConfig, ModelConfig, StageId } from "@/types";
+import { stripBase64Prefix } from "@/lib/helper";
 import { createBrowserAIModel, ensureBrowserAIModelReady } from "./browser-ai";
-
-export const PROVIDER_MODELS: Record<ProviderId, string[]> = {
-  openai: [
-    "gpt-6-astra",
-    "gpt-6.1-sol",
-    "gpt-6.1-terra",
-    "gpt-6-luna",
-    "gpt-6-sol",
-    "gpt-5.6-sol",
-    "gpt-5.6-terra",
-    "gpt-5.6-luna",
-  ],
-  anthropic: [
-    "claude-fable-5-2",
-    "claude-opus-5-5",
-    "claude-sonnet-5-5",
-    "claude-haiku-5-5",
-    "claude-opus-5",
-    "claude-sonnet-5",
-  ],
-  google: [
-    "gemini-4-carbon",
-    "gemini-4-argon",
-    "gemini-3.8-flash",
-    "gemini-3.6-flash",
-    "gemini-3.5-flash-lite",
-    "gemini-3.1-flash-lite",
-    "gemini-pro-latest",
-    "gemini-flash-latest",
-    "gemini-flash-lite-latest",
-  ],
-  xai: [
-    "grok-4.7",
-    "grok-4.6",
-    "grok-4.5",
-    "grok-4.3",
-    "grok-4.20-0309-reasoning",
-    "grok-4.20-multi-agent-0309",
-    "grok-build-0.1",
-  ],
-  groq: [
-    "openai/gpt-oss-120b",
-    "qwen/qwen3.8-27b",
-    "openai/gpt-oss-20b",
-    "minimaxai/minimax-m2.7",
-    "meta-models/muse-spark-open",
-  ],
-  openrouter: [
-    "openrouter/free",
-    "openai/gpt-6-astra",
-    "openai/gpt-6-astra-pro",
-    "openai/gpt-6.1-sol",
-    "openai/gpt-6.1-terra",
-    "openai/gpt-6-luna",
-    "anthropic/claude-fable-5.2",
-    "anthropic/claude-opus-5.5",
-    "anthropic/claude-sonnet-5.5",
-    "anthropic/claude-haiku-5.5",
-    "google/gemini-4-carbon",
-    "google/gemini-4-argon",
-    "google/gemini-3.8-flash",
-    "google/gemini-3.6-flash",
-    "x-ai/grok-4.7",
-    "x-ai/grok-4.6",
-    "x-ai/grok-4.5",
-  ],
-  "browser-ai": ["default"],
-  custom: [],
-};
-
-export const CUSTOM_MODEL_OPTION = "__custom__";
-
-export function isPresetModel(provider: ProviderId, model: string): boolean {
-  return (PROVIDER_MODELS[provider] ?? []).includes(model);
-}
 
 export const DEFAULT_MODELS: Record<StageId, ModelConfig> = {
   base: { provider: "browser-ai", model: "default" },
@@ -148,24 +68,66 @@ export async function resolveModel(
   if (!key) {
     throw new Error(`No API key configured for ${config.provider}. Add it in extension settings.`);
   }
+  const model = config.model.trim();
 
   switch (config.provider) {
     case "openai":
-      return createOpenAI({ apiKey: key })(config.model);
+      return createOpenAI({ apiKey: key })(model);
     case "anthropic":
       return createAnthropic({
         apiKey: key,
         headers: { "anthropic-dangerous-direct-browser-access": "true" },
-      })(config.model);
+      })(model);
     case "google":
-      return createGoogleGenerativeAI({ apiKey: key })(config.model);
+      return createGoogleGenerativeAI({ apiKey: key })(model);
     case "xai":
-      return createXai({ apiKey: key })(config.model);
+      return createXai({ apiKey: key })(model);
     case "groq":
-      return createGroq({ apiKey: key })(config.model);
+      return createGroq({ apiKey: key })(model);
     case "openrouter":
-      return createOpenRouter({ apiKey: key, appName: "Waffy" })(config.model);
+      return createOpenRouter({ apiKey: key, appName: "Waffy" })(model);
     default:
       throw new Error(`Unsupported provider: ${config.provider}`);
   }
+}
+
+export async function prepareModelAttachments(
+  config: ModelConfig,
+  apiKeys: ApiKeys,
+  messages: ModelMessage[],
+  abortSignal: AbortSignal
+): Promise<ModelMessage[]> {
+  if (config.provider !== "xai" || !apiKeys.xai) return messages;
+
+  // xAI accepts non-image attachments as file references. Keep uploads short-lived.
+  const files = createXai({ apiKey: apiKeys.xai }).files();
+  const prepared: ModelMessage[] = [];
+  for (const message of messages) {
+    if (message.role !== "user" || typeof message.content === "string") {
+      prepared.push(message);
+      continue;
+    }
+    const content: Exclude<UserModelMessage["content"], string> = [];
+    for (const part of message.content) {
+      if (
+        part.type !== "file" ||
+        part.mediaType.startsWith("image/") ||
+        typeof part.data !== "string" ||
+        !part.data.startsWith("data:")
+      ) {
+        content.push(part);
+        continue;
+      }
+      const { providerReference } = await files.uploadFile({
+        data: { type: "data", data: stripBase64Prefix(part.data) },
+        filename: part.filename,
+        mediaType: part.mediaType,
+        providerOptions: { xai: { expiresAfter: 3600 } },
+        abortSignal,
+      });
+      content.push({ ...part, data: { type: "reference", reference: providerReference } });
+    }
+    prepared.push({ ...message, content });
+  }
+  return prepared;
 }

@@ -2,6 +2,8 @@ import { generateText, stepCountIs } from "ai";
 import { createBrowserAISessionHooks } from "./browser-ai";
 import { PROMPTS } from "./prompts";
 import { getStageConfig, resolveModel } from "./model";
+import { loadModelCapabilities } from "./model-catalog";
+import { modelReasoningOptions } from "./model-reasoning";
 import { MEMORY_TOOLS } from "./tools/memory";
 import { getFeatureFlags } from "@/lib/features";
 import type { WritingPrompt } from "@/lib/writing";
@@ -16,10 +18,12 @@ export async function generateStageText(
 ): Promise<string> {
   const config = getStageConfig(appSettings.settings.models, stageId);
   const model = await resolveModel(config, appSettings.apiKeys, appSettings.settings.customApi);
+  const capabilities = await loadModelCapabilities(config);
   const lifetime = new AbortController();
   try {
     const { text } = await generateText({
       model,
+      ...modelReasoningOptions(config, capabilities),
       instructions: PROMPTS[promptId](getFeatureFlags(appSettings.settings)),
       prompt,
       abortSignal: signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal,
@@ -47,6 +51,7 @@ export async function generateWritingText(
   abortSignal.throwIfAborted();
   const config = getStageConfig(appSettings.settings.models, "base");
   const model = await resolveModel(config, appSettings.apiKeys, appSettings.settings.customApi);
+  const capabilities = await loadModelCapabilities(config);
   abortSignal.throwIfAborted();
 
   const memoryEnabled = getFeatureFlags(appSettings.settings).featureMemory;
@@ -73,6 +78,7 @@ export async function generateWritingText(
   try {
     const result = await generateText({
       model,
+      ...modelReasoningOptions(config, capabilities),
       instructions,
       prompt: JSON.stringify({ instruction, sourceText: text }),
       abortSignal,

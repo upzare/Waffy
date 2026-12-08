@@ -1,9 +1,9 @@
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useEffectEvent } from "react";
 import ReactDOM from "react-dom/client";
 import { v4 as uuid4 } from "uuid";
 import toast, { Toaster } from "react-hot-toast";
 import Browser from "webextension-polyfill";
-import type { ModelMessage } from "ai";
+import { APICallError, UnsupportedFunctionalityError, type ModelMessage } from "ai";
 import { ErrorReportingProvider, useErrorReporting } from "@/components/notices";
 import { ErrorContainer } from "./components/error-container";
 import Header from "./components/header";
@@ -29,7 +29,12 @@ import {
 import { findTypedSkill } from "./utils/skill-mentions";
 import { encodeLiteralText, maskLiteralControls } from "./utils/literal-text";
 import { registerWritingMessages } from "./utils/writing";
-import { fileHandler, fileFormatsToFiles } from "./utils/file-handler";
+import {
+  attachmentError,
+  fileHandler,
+  fileFormatsToFiles,
+  getPromptFileTypes,
+} from "./utils/file-handler";
 import {
   ACTIONS,
   base64ToBytes,
@@ -50,6 +55,7 @@ import { DEFAULT_FEATURES, getFeatureFlags, isModeEnabled, MODE_LABELS } from "@
 import {
   observeConversations,
   createConversation,
+  getConversation,
   updateConversationMessages,
   updateConversationTitle,
   deleteConversation,
@@ -57,7 +63,10 @@ import {
 import { findSkillByName, observeSkills, readSelectedSkill } from "@/lib/skills/storage";
 import { getBrowserAIStatus } from "@/lib/llm/browser-ai";
 import { getStageConfig } from "@/lib/llm/model";
+import { loadModelCatalog } from "@/lib/llm/model-catalog";
+import { useModelCatalog } from "@/lib/llm/use-model-catalog";
 import { modelNotices } from "@/lib/llm/model-notices";
+import { hasApiKey, isCloudProvider, PROVIDERS } from "@/lib/llm/providers";
 import { generateTitle } from "@/lib/llm/generate";
 import {
   buildConversationMessages,
@@ -92,6 +101,7 @@ import type {
 import "@/stylesheets/globals.css";
 
 type PanelView = "loading" | "home" | "chat";
+type MessageText = NonNullable<Message["content"]["text"]>;
 
 const RESPONSE_DISPLAY = { status: "GENERATING", stream: "response" } as const;
 const STAGE_DISPLAY = {
@@ -135,6 +145,11 @@ const App = () => {
 
   const features = appSettings ? getFeatureFlags(appSettings.settings) : DEFAULT_FEATURES;
   const pinnedPrompts = appSettings?.settings.pinnedPrompts ?? DEFAULT_PINNED_PROMPTS;
+  const { catalog } = useModelCatalog(
+    !!appSettings && PROVIDERS.some(({ id }) => hasApiKey(appSettings.apiKeys, id))
+  );
+  const composerMode = readPromptControls(message).command?.value ?? "base";
+  const acceptedFileTypes = getPromptFileTypes(composerMode, appSettings?.settings.models, catalog);
 
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [currentTitle, setCurrentTitle] = useState("New Chat");
@@ -145,7 +160,7 @@ const App = () => {
   const abortControllerRef = useRef<AbortController>(null);
   const generationLockRef = useRef(false);
   const conversationIdRef = useRef<string>(null);
-  const messageIdRef = useRef<string>(null);
+  const assistantIdRef = useRef<string>(null);
   const lastPanelActionRef = useRef<number>(null);
 
   const consumePendingAction = async (): Promise<boolean> => {
@@ -168,15 +183,14 @@ const App = () => {
     return true;
   };
 
-  const attachCapture = (incoming: RuntimeMessage<CapturePayload>) => {
-    const shot = incoming.payload;
-    if (!shot?.content || !shot.mimeType) return;
-
-    const file = new File([base64ToBytes(shot.content)], shot.name || "page-capture.jpg", {
-      type: shot.mimeType,
+  const attachCapture = useEffectEvent((payload: CapturePayload) => {
+    const file = new File([base64ToBytes(payload.content)], payload.name || "page-capture.jpg", {
+      type: payload.mimeType,
     });
-    setFiles((current) => [...current, file]);
-  };
+    const error = attachmentError(file, acceptedFileTypes);
+    if (error) toast.error(error);
+    else setFiles((current) => [...current, file]);
+  });
 
   useEffect(() => {
     const conversationSubscription = observeConversations().subscribe({
@@ -218,18 +232,19 @@ const App = () => {
     chrome.storage.local.onChanged.addListener(onSettingsChange);
     void loadSettings();
 
-    const onMessage = (request: unknown) => {
-      const message = (request ?? {}) as RuntimeMessage<CapturePayload>;
-      if (message.action !== ACTIONS.attachCapture) return;
+    const onCapture = (request: unknown) => {
+      const { action, windowId, payload } = (request ?? {}) as RuntimeMessage<CapturePayload>;
+      if (action !== ACTIONS.attachCapture || windowId == null || !payload?.content || !payload.mimeType) {
+        return;
+      }
       void Browser.windows
         .getCurrent()
-        .then((panelWindow) => {
-          if (message.windowId == null || message.windowId !== panelWindow.id) return;
-          attachCapture(message);
+        .then(({ id }) => {
+          if (id === windowId) attachCapture(payload);
         })
         .catch(() => toast.error("Couldn't attach the screenshot."));
     };
-    Browser.runtime.onMessage.addListener(onMessage);
+    Browser.runtime.onMessage.addListener(onCapture);
     const stopWritingMessages = registerWritingMessages((text) => {
       const captured = encodeLiteralText(text.replace(/\r\n?/g, "\n"));
       setMessage((current) => (current ? `${current}\n\n${captured}` : captured));
@@ -242,7 +257,7 @@ const App = () => {
       abortControllerRef.current?.abort();
       conversationSubscription.unsubscribe();
       skillSubscription.unsubscribe();
-      Browser.runtime.onMessage.removeListener(onMessage);
+      Browser.runtime.onMessage.removeListener(onCapture);
       stopWritingMessages();
     };
   }, [reportErrors]);
@@ -289,18 +304,20 @@ const App = () => {
   };
 
   const updateAssistantMessage = (patch: (msg: Message) => Message, persist = false) => {
-    const messageId = messageIdRef.current;
-    if (!messageId) return;
-    const assistantId = `assistant-${messageId}`;
-    replaceMessages(messagesRef.current.map((msg) => (msg.id === assistantId ? patch(msg) : msg)));
+    const current = messagesRef.current;
+    const index = current.findLastIndex(({ id }) => id === assistantIdRef.current);
+    if (index < 0) return;
+    replaceMessages(current.with(index, patch(current[index])));
     if (persist) return persistMessages();
   };
 
-  const isAborted = () => Boolean(abortControllerRef.current?.signal.aborted);
+  const updateAssistantText = (patch: (text: MessageText) => Partial<MessageText>, persist = false) =>
+    updateAssistantMessage((msg) => {
+      const text = msg.content.text ?? {};
+      return { ...msg, content: { ...msg.content, text: { ...text, ...patch(text) } } };
+    }, persist);
 
-  const assertNotAborted = () => {
-    if (isAborted()) throw USER_INTERRUPTED_MESSAGE;
-  };
+  const assertNotAborted = () => abortControllerRef.current?.signal.throwIfAborted();
 
   const showError = (error: unknown) => reportErrors("chat-response", [error]);
 
@@ -313,13 +330,12 @@ const App = () => {
     const abortSignal = abortControllerRef.current!.signal;
     abortSignal.throwIfAborted();
     const conversationId = conversationIdRef.current;
-    const assistantId = `assistant-${messageIdRef.current}`;
+    const assistantId = assistantIdRef.current;
     const { status, stream } = STAGE_DISPLAY[mode];
     setStatusText(status);
     setStreaming(stream);
 
     let text = "";
-    let finalText = "";
     try {
       for await (const event of streamResponse({
         mode,
@@ -327,10 +343,12 @@ const App = () => {
         settings,
         abortSignal,
         ...options,
+        onReasoning: (block) =>
+          updateAssistantText(({ reasoning = [] }) => ({ reasoning: [...reasoning, block] }), true),
         onToolActivity: setToolActivityText,
         onMcpUnavailable: (message) => toast.error(message),
         computerCommandTracker:
-          mode === "computer" && conversationId
+          mode === "computer" && conversationId && assistantId
             ? {
               target: { conversationId, messageId: assistantId },
               onCommand(command) {
@@ -343,39 +361,28 @@ const App = () => {
             : undefined,
       })) {
         switch (event.type) {
-          case "text.stream": {
+          case "text.stream":
             if (stream === "execution") break;
             text += event.text;
-            const response = text;
-            updateAssistantMessage((msg) => ({
-              ...msg,
-              content: { ...msg.content, text: { ...msg.content.text, [stream]: response } },
-            }));
+            updateAssistantText(() => ({ [stream]: text }));
             break;
-          }
           case "execution.step":
-            updateAssistantMessage((msg) => {
-              const execution = [...(msg.content.text?.execution ?? []), event.label];
-              return {
-                ...msg,
-                content: { ...msg.content, text: { ...msg.content.text, execution } },
-              };
-            });
+            await updateAssistantText(
+              ({ execution = [] }) => ({ execution: [...execution, event.label] }),
+              true
+            );
             break;
           case "response.completed":
-            finalText = event.finalText;
-            await persistMessages();
-            break;
-          case "tools.pending":
-            await persistMessages();
-            break;
+            if (text) await persistMessages();
+            abortSignal.throwIfAborted();
+            return event.finalText;
         }
       }
       abortSignal.throwIfAborted();
-      return finalText;
+      throw new Error("The model finished without a response.");
     } finally {
       setToolActivityText(null);
-      setStreaming(null);
+      setStreaming((current) => (current === "interrupted" ? current : null));
     }
   };
 
@@ -399,16 +406,6 @@ const App = () => {
         if (session?.status !== "success")
           throw new Error(session?.value ?? "Could not start browser automation.");
         assertNotAborted();
-        await updateAssistantMessage(
-          (msg) => ({
-            ...msg,
-            content: {
-              ...msg.content,
-              text: { ...msg.content.text, execution: ["Initializing"] },
-            },
-          }),
-          true
-        );
         return await generateResponse(
           "t2",
           buildExecutionMessages(task, promptFiles, conversationMessages),
@@ -466,35 +463,22 @@ const App = () => {
     });
   };
 
-  const ensureProvidersConfigured = async (mode: MessageMode, appSettings: AppSettings) => {
-    const stages = modelStagesForMode(mode);
-    const usesBrowserAI = stages.some(
-      (stage) => getStageConfig(appSettings.settings.models, stage).provider === "browser-ai"
-    );
-    const status = usesBrowserAI ? await getBrowserAIStatus() : undefined;
-    if (status) setBrowserAIStatus(status);
-    return modelNotices(appSettings, status, { stages }).length === 0;
-  };
-
   const sendMessage = async ({
     promptText,
-    promptFiles,
     mode,
-    skill,
-    messageId,
-    conversationContext,
-    prepareMessages,
+    userMessage,
+    assistantId,
+    retryIndex,
     clearInput,
   }: {
     promptText: string;
-    promptFiles: FileFormat[];
     mode: MessageMode;
-    skill?: SkillMention;
-    messageId: string;
-    conversationContext: Message[];
-    prepareMessages: (settings: AppSettings) => void | Promise<void>;
+    userMessage: Message;
+    assistantId: string;
+    retryIndex?: number;
     clearInput?: string;
   }) => {
+    const { files: promptFiles = [], skill } = userMessage.content;
     let activeSkill: StoredSkill | undefined;
     if (skill) {
       try {
@@ -510,76 +494,155 @@ const App = () => {
       toast.error(`Enable ${MODE_LABELS[mode] ?? mode} in extension settings.`);
       return;
     }
-    if (!(await ensureProvidersConfigured(mode, settings))) return;
+    const stages = modelStagesForMode(mode);
+    const { models } = settings.settings;
+    const providers = stages.map((stage) => getStageConfig(models, stage).provider);
+    const status = providers.includes("browser-ai") ? await getBrowserAIStatus() : undefined;
+    if (status) setBrowserAIStatus(status);
+    if (modelNotices(settings, status, { stages }).length) return;
 
-    messageIdRef.current = messageId;
-    setStreamingMessageId(`assistant-${messageId}`);
-    setStatusText("INITIALIZING");
-    reportErrors("chat-response");
-    abortControllerRef.current = new AbortController();
-
-    try {
-      await prepareMessages(settings);
-      assertNotAborted();
-      if (clearInput !== undefined) {
-        setMessage((current) => {
-          if (current === clearInput) return "";
-          // A Draft & Rewrite handoff can append a new draft while this send starts.
-          const sentPrefix = `${clearInput}\n\n`;
-          return current.startsWith(sentPrefix) ? current.slice(sentPrefix.length) : current;
-        });
-        setFiles([]);
-        setInputResetKey((key) => key + 1);
+    if (promptFiles.length) {
+      const catalog = providers.some(isCloudProvider) ? (await loadModelCatalog()).catalog : {};
+      const types = getPromptFileTypes(mode, models, catalog);
+      const errors = promptFiles.flatMap(({ payload }) => {
+        const error = attachmentError(payload, types);
+        return error ? [error] : [];
+      });
+      if (errors.length) {
+        for (const error of errors) toast.error(error);
+        return;
       }
-
-      if (mode === "automate") {
-        await automateRequest(promptText, promptFiles, conversationContext, settings, activeSkill);
-      } else {
-        await generateResponse(
-          mode,
-          buildConversationMessages(promptText, promptFiles, conversationContext),
-          settings,
-          { skill: activeSkill }
-        );
-      }
-    } catch (error) {
-      showError(isAborted() ? USER_INTERRUPTED_MESSAGE : error);
-      await updateAssistantMessage((msg) => ({ ...msg, aborted: true }), true)?.catch((error) =>
-        reportErrors("chat-response", [error], { append: true })
-      );
-    } finally {
-      setStreaming(null);
-      setStreamingMessageId(null);
-      setStatusText("");
-      setToolActivityText(null);
-      if (clearInput === undefined) textareaRef.current?.focus();
-      messageIdRef.current = null;
-      abortControllerRef.current = null;
     }
+
+    const existingId = conversationIdRef.current;
+    const conversationId = existingId ?? uuid4();
+    await navigator.locks.request(
+      `waffy-conversation-${conversationId}`,
+      { ifAvailable: true },
+      async (lock) => {
+        if (!lock) {
+          toast.error("This conversation is already running in another Waffy window.");
+          return;
+        }
+        let currentMessages = messagesRef.current;
+        if (existingId) {
+          const saved = await getConversation(existingId);
+          if (!saved) throw new Error("This conversation has been deleted.");
+          const changed =
+            saved.messages.length !== currentMessages.length ||
+            saved.messages.some((entry, index) => {
+              const previous = currentMessages[index];
+              return entry.id !== previous.id || !!entry.aborted !== !!previous.aborted;
+            });
+          if (changed) {
+            replaceMessages(saved.messages);
+            toast.error(
+              "This conversation changed in another Waffy window. Try again with the latest messages."
+            );
+            return;
+          }
+          currentMessages = saved.messages;
+        }
+
+        const retrying = retryIndex !== undefined;
+        const history = retrying ? currentMessages.slice(0, retryIndex - 1) : currentMessages;
+        // A reply left unfinished when the panel closes appears as interrupted when reopened.
+        const assistant: Message = {
+          id: assistantId,
+          mode,
+          aborted: true,
+          content: retrying && mode === "computer" ? { computer: [] } : {},
+        };
+        const controller = new AbortController();
+        abortControllerRef.current = controller;
+        assistantIdRef.current = assistantId;
+        setStreamingMessageId(assistantId);
+        setStatusText("INITIALIZING");
+        reportErrors("chat-response");
+
+        try {
+          if (!existingId) {
+            await createConversation(conversationId);
+            conversationIdRef.current = conversationId;
+          }
+          replaceMessages(
+            retrying
+              ? currentMessages.with(retryIndex, assistant)
+              : [...currentMessages, userMessage, assistant]
+          );
+          await persistMessages();
+          setPanelView("chat");
+          if (!currentMessages.length) {
+            const titlePrompt = userMessage.content.text?.prompt ?? "";
+            void generateConversationTitle(conversationId, titlePrompt, settings).catch(() => undefined);
+          }
+          assertNotAborted();
+          if (clearInput !== undefined) {
+            setMessage((current) => {
+              if (current === clearInput) return "";
+              // A Draft & Rewrite handoff can append a new draft while this send starts.
+              const sentPrefix = `${clearInput}\n\n`;
+              return current.startsWith(sentPrefix) ? current.slice(sentPrefix.length) : current;
+            });
+            setFiles([]);
+            setInputResetKey((key) => key + 1);
+          }
+
+          if (mode === "automate") {
+            await automateRequest(promptText, promptFiles, history, settings, activeSkill);
+          } else {
+            await generateResponse(
+              mode,
+              buildConversationMessages(promptText, promptFiles, history),
+              settings,
+              { skill: activeSkill }
+            );
+          }
+          assertNotAborted();
+          await updateAssistantMessage((msg) => ({ ...msg, aborted: false }), true);
+          assertNotAborted();
+        } catch (error) {
+          if (controller.signal.aborted) {
+            showError(USER_INTERRUPTED_MESSAGE);
+          } else if (
+            (APICallError.isInstance(error) || UnsupportedFunctionalityError.isInstance(error)) &&
+            (promptFiles.length > 0 || history.some(({ content }) => content.files?.length))
+          ) {
+            toast.error(errorMessage(error));
+          } else {
+            showError(error);
+          }
+          await updateAssistantMessage((msg) => ({ ...msg, aborted: true }), true)?.catch((error) =>
+            reportErrors("chat-response", [error], { append: true })
+          );
+        } finally {
+          setStreaming(null);
+          setStreamingMessageId(null);
+          setStatusText("");
+          setToolActivityText(null);
+          if (clearInput === undefined) textareaRef.current?.focus();
+          assistantIdRef.current = null;
+          abortControllerRef.current = null;
+        }
+      }
+    );
   };
 
   const sendUserPrompt = async ({
     text,
     promptFilesInput,
-    conversationContextOverride,
-    onPrepared,
   }: {
     text: string;
     promptFilesInput: File[];
-    conversationContextOverride?: Message[];
-    onPrepared?: (prepared: boolean) => void;
   }) => {
-    if (generationLockRef.current) {
-      onPrepared?.(false);
-      return;
-    }
+    if (generationLockRef.current) return;
 
     generationLockRef.current = true;
-    let wasPrepared = false;
     try {
       const { displayPrompt, literalOffsets, promptControlsText, command } = readPromptControls(text);
       const pageMentions = parsePageMentionsFromMarkup(text);
-      const commandOffset = command?.start ?? (literalOffsets.length ? NO_SLASH_COMMAND : undefined);
+      const commandOffset =
+        command?.start ?? (literalOffsets.length ? NO_SLASH_COMMAND : undefined);
       const mode = command?.value ?? "base";
 
       if (!displayPrompt.trim() && promptFilesInput.length === 0) return;
@@ -680,58 +743,27 @@ const App = () => {
       }
 
       const messageId = uuid4();
-      const conversationContext = conversationContextOverride ?? messagesRef.current;
-      const isFirstMessage = conversationContext.length === 0;
-
       await sendMessage({
         promptText: modelPrompt,
-        promptFiles,
         mode,
-        skill,
-        messageId,
-        conversationContext,
+        assistantId: `assistant-${messageId}`,
         clearInput: text,
-        prepareMessages: async (settings) => {
-          if (!conversationIdRef.current) {
-            const id = uuid4();
-            await createConversation(id);
-            conversationIdRef.current = id;
-          }
-          replaceMessages([
-            ...(conversationContextOverride ?? messagesRef.current),
-            {
-              id: `user-${messageId}`,
-              content: {
-                text: { prompt: displayPrompt },
-                files: promptFiles,
-                ...(commandOffset !== undefined && { commandOffset }),
-                ...(literalOffsets.length > 0 && { literalOffsets }),
-                ...(skill && { skill }),
-                ...(pageSources.length > 0 && { pageSources: JSON.stringify(pageSources) }),
-              },
-            },
-            { id: `assistant-${messageId}`, content: {}, mode },
-          ]);
-          await persistMessages();
-
-          setPanelView("chat");
-          wasPrepared = true;
-          onPrepared?.(true);
-
-          if (isFirstMessage) {
-            void generateConversationTitle(
-              conversationIdRef.current,
-              displayPrompt,
-              settings
-            ).catch(() => { });
-          }
+        userMessage: {
+          id: `user-${messageId}`,
+          content: {
+            text: { prompt: displayPrompt },
+            files: promptFiles,
+            ...(commandOffset !== undefined && { commandOffset }),
+            ...(literalOffsets.length > 0 && { literalOffsets }),
+            ...(skill && { skill }),
+            ...(pageSources.length > 0 && { pageSources: JSON.stringify(pageSources) }),
+          },
         },
       });
     } catch (error) {
       showError(error);
     } finally {
       generationLockRef.current = false;
-      if (!wasPrepared) onPrepared?.(false);
     }
   };
 
@@ -782,18 +814,10 @@ const App = () => {
     try {
       await sendMessage({
         promptText: modelPrompt,
-        promptFiles,
         mode,
-        skill,
-        messageId: assistantMessageId.slice("assistant-".length),
-        conversationContext: history.slice(0, assistantIndex - 1),
-        prepareMessages: () =>
-          updateAssistantMessage((msg) => ({
-            ...msg,
-            aborted: false,
-            content: mode === "computer" ? { computer: [] } : {},
-            mode,
-          }), true),
+        userMessage: userMsg,
+        assistantId: assistantMessageId,
+        retryIndex: assistantIndex,
       });
     } catch (error) {
       showError(error);
@@ -848,10 +872,9 @@ const App = () => {
     if (!abortControllerRef.current) return;
     abortControllerRef.current.abort();
 
+    setStreaming("interrupted");
     setToolActivityText(null);
     showError(USER_INTERRUPTED_MESSAGE);
-
-    updateAssistantMessage((msg) => ({ ...msg, aborted: true }));
   };
 
   const resetConversation = () => {
@@ -930,9 +953,8 @@ const App = () => {
     await sendUserPrompt({
       text: `Summarize this page @[${page.label}](tab:${tabId})`,
       promptFilesInput: [],
-      conversationContextOverride: [],
-      onPrepared: (prepared) => setPanelView(prepared ? "chat" : "home"),
     });
+    setPanelView((current) => (current === "loading" ? "home" : current));
   };
 
   if (panelView === "loading") {
@@ -983,9 +1005,10 @@ const App = () => {
           canSend={canSend}
           isGenerating={isGenerating}
           textareaRef={textareaRef}
-          fileInputRef={fileInputRef as React.RefObject<HTMLInputElement>}
+          fileInputRef={fileInputRef}
           message={message}
           files={files}
+          acceptedFileTypes={acceptedFileTypes}
           inputResetKey={inputResetKey}
           features={features}
           skills={skills}

@@ -1,23 +1,25 @@
 import React, { useState } from "react";
 import { ChevronDown, Info } from "lucide-react";
+import { getStageConfig, MODEL_STAGE_LABELS } from "@/lib/llm/model";
 import {
-  CUSTOM_MODEL_OPTION,
-  getStageConfig,
-  isPresetModel,
-  MODEL_STAGE_LABELS,
-  PROVIDER_MODELS,
-} from "@/lib/llm/model";
+  getCatalogModels,
+  getModelCapabilities,
+  type ModelCapabilities,
+} from "@/lib/llm/model-catalog";
+import { getReasoningSelection } from "@/lib/llm/model-reasoning";
+import { useModelCatalog } from "@/lib/llm/use-model-catalog";
 import { getFeatureFlags, isStageEnabled } from "@/lib/features";
 import { getBrowserAIModelLabel, type BrowserAIStatus } from "@/lib/llm/browser-ai";
 import {
   BROWSER_AI_PROVIDER,
   CUSTOM_PROVIDER,
   hasApiKey,
+  isCloudProvider,
   isCustomApiReady,
   PROVIDERS,
 } from "@/lib/llm/providers";
 import BrowserAISection from "./browser-ai";
-import type { ApiKeys, ModelConfig, Settings, StageId } from "@/types";
+import type { ApiKeys, ModelConfig, ReasoningEffort, Settings, StageId } from "@/types";
 import { alertInfo, fieldLabel, monoInput, selectInput } from "../styles";
 
 interface ModelsSectionProps {
@@ -41,6 +43,7 @@ interface StageGroup {
 }
 
 const MODEL_PROVIDERS = [BROWSER_AI_PROVIDER, ...PROVIDERS, CUSTOM_PROVIDER];
+const CUSTOM_MODEL_OPTION = "__custom__";
 
 const STAGE_GROUPS: StageGroup[] = [
   {
@@ -93,9 +96,8 @@ const STAGE_GROUPS: StageGroup[] = [
         description: "Performs the automation task based on the generated plan.",
         recommendation: (
           <>
-            Execution works best with vision models that support spatial reasoning and image
-            grounding — they can identify UI element coordinates on screenshots. Recommended model:{" "}
-            <strong>gemini-3.6-flash</strong> or similar.
+            Choose a model with image input and tool calling so it can locate elements in
+            screenshots and interact with them.
           </>
         ),
       },
@@ -111,6 +113,136 @@ const STAGE_GROUPS: StageGroup[] = [
   },
 ];
 
+function ReasoningField({
+  stage,
+  model,
+  selection,
+  onChange,
+}: {
+  stage: StageId;
+  model?: ModelCapabilities;
+  selection?: ModelConfig["reasoning"];
+  onChange: (reasoning: ModelConfig["reasoning"]) => void;
+}) {
+  const value = getReasoningSelection(model, selection);
+  const budget = model?.budget;
+  const efforts = model?.efforts ?? [];
+  const disabled = !model?.reasoning || !(efforts.length || model.toggle || budget);
+  let description: string | undefined;
+  if (model?.reasoning) {
+    if (disabled) description = "This model manages its reasoning level automatically.";
+    else if (value === "none" || value === 0) {
+      description = "Turn on reasoning to get better result.";
+    }
+  } else if (stage === "computer" || stage === "t2") {
+    description = "Choose a reasoning model to get better result.";
+  }
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      <label htmlFor={`${stage}-reasoning`} className={fieldLabel}>
+        Reasoning
+      </label>
+      <div className="relative">
+        <select
+          id={`${stage}-reasoning`}
+          className={`${selectInput} disabled:cursor-not-allowed disabled:opacity-60`}
+          value={typeof value === "number" ? "budget" : (value ?? "")}
+          disabled={disabled}
+          aria-describedby={description ? `${stage}-reasoning-help` : undefined}
+          onChange={(event) => {
+            const next = event.target.value;
+            if (next === "budget" && budget) {
+              onChange(Math.max(budget.min ?? 1, Math.min(1024, budget.max ?? 1024)));
+            } else {
+              onChange(next === "" ? undefined : (next as ReasoningEffort | "enabled"));
+            }
+          }}
+        >
+          <option value="">
+            {model?.reasoning ? "Automatic" : model ? "Unavailable" : "Unknown"}
+          </option>
+          {model?.toggle && !efforts.includes("none") && <option value="none">Off</option>}
+          {model?.toggle && <option value="enabled">On</option>}
+          {efforts.map((effort) => (
+            <option key={effort} value={effort}>
+              {effort === "none"
+                ? "Off"
+                : effort === "xhigh"
+                  ? "Extra high"
+                  : effort[0].toUpperCase() + effort.slice(1)}
+            </option>
+          ))}
+          {budget && <option value="budget">Token budget</option>}
+        </select>
+        <ChevronDown
+          size={16}
+          className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-text-muted"
+        />
+      </div>
+      {typeof value === "number" && budget && (
+        <label className="flex flex-col gap-2">
+          <span className={fieldLabel}>Reasoning tokens</span>
+          <input
+            className={monoInput}
+            type="number"
+            required
+            min={budget.min ?? 1}
+            max={budget.max}
+            defaultValue={value}
+            onChange={({ currentTarget: input }) => {
+              if (input.validity.valid) onChange(input.valueAsNumber);
+            }}
+            onBlur={({ currentTarget: input }) => {
+              if (!input.validity.valid) input.value = String(value);
+            }}
+          />
+        </label>
+      )}
+      {description && (
+        <p id={`${stage}-reasoning-help`} className="text-xs text-text-muted">
+          {description}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function ModelDetails({ model }: { model: ModelCapabilities }) {
+  const limits = [
+    ["Context", model.limit?.context],
+    ["Max input", model.limit?.input],
+    ["Max output", model.limit?.output],
+  ] as const;
+  return (
+    <dl className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-3">
+      {limits.map(
+        ([label, count]) =>
+          count !== undefined && (
+            <div key={label}>
+              <dt className="text-text-muted">{label}</dt>
+              <dd>{count.toLocaleString()} tokens</dd>
+            </div>
+          )
+      )}
+      <div>
+        <dt className="text-text-muted">Input types</dt>
+        <dd className="capitalize">{model.input.join(", ")}</dd>
+      </div>
+      <div>
+        <dt className="text-text-muted">Output types</dt>
+        <dd className="capitalize">{model.output.join(", ")}</dd>
+      </div>
+      <div>
+        <dt className="text-text-muted">Tools and structured output</dt>
+        <dd>{model.toolCall ? "Tool calling available" : "Tool calling unavailable"}</dd>
+        <dd>
+          {model.structuredOutput ? "Structured output available" : "Structured output unavailable"}
+        </dd>
+      </div>
+    </dl>
+  );
+}
+
 const ModelsSection: React.FC<ModelsSectionProps> = ({
   settings,
   setSettings,
@@ -119,7 +251,7 @@ const ModelsSection: React.FC<ModelsSectionProps> = ({
   setBrowserAIStatus,
 }) => {
   const [expandedStages, setExpandedStages] = useState<Partial<Record<StageId, boolean>>>({});
-
+  const [manualStages, setManualStages] = useState<Partial<Record<StageId, boolean>>>({});
   const configuredProviders = MODEL_PROVIDERS.filter(({ id }) => {
     if (id === "browser-ai") {
       return browserAIStatus === "available";
@@ -129,39 +261,49 @@ const ModelsSection: React.FC<ModelsSectionProps> = ({
     }
     return hasApiKey(apiKeys, id);
   });
+  const hasCloudProvider = configuredProviders.some(({ id }) => isCloudProvider(id));
+  const { catalog, status: catalogStatus } = useModelCatalog(hasCloudProvider);
   const hasProviders = configuredProviders.length > 0;
   const providerPlaceholder = hasProviders ? "Select a provider" : "No providers configured";
   const customApiModel = settings.customApi.model.trim();
   const browserAIModel = getBrowserAIModelLabel();
 
   const updateStage = (stage: StageId, patch: Partial<ModelConfig>) => {
-    setSettings((prev) => ({
-      ...prev,
-      models: {
-        ...prev.models,
-        [stage]: { ...getStageConfig(prev.models, stage), ...patch },
-      },
-    }));
+    setSettings((prev) => {
+      const current = getStageConfig(prev.models, stage);
+      const next = { ...current, ...patch };
+      if (next.provider !== current.provider || next.model !== current.model) delete next.reasoning;
+      return { ...prev, models: { ...prev.models, [stage]: next } };
+    });
   };
 
   const toggleStage = (stage: StageId) => {
     setExpandedStages((prev) => ({ ...prev, [stage]: !prev[stage] }));
   };
 
+  const changeProvider = (stage: StageId, providerId: string) => {
+    const provider = configuredProviders.find(({ id }) => id === providerId)?.id;
+    if (!provider) return;
+
+    let model = getCatalogModels(catalog, provider)[0]?.id ?? "";
+    if (provider === "browser-ai") model = "default";
+    if (provider === "custom") model = customApiModel;
+    setManualStages((prev) => ({ ...prev, [stage]: false }));
+    updateStage(stage, { provider, model });
+  };
+
   const renderStageCard = ({ id, description, recommendation }: StageConfig) => {
     const config = getStageConfig(settings.models, id);
     const provider = configuredProviders.find(({ id }) => id === config.provider);
-    const isBrowserAI = provider?.id === "browser-ai";
-    const isCustomProvider = provider?.id === "custom";
-    const isCloudProvider = !!provider && !isBrowserAI && !isCustomProvider;
-    const isCustom = isCloudProvider && !isPresetModel(config.provider, config.model);
-    const selectValue = isCustom ? CUSTOM_MODEL_OPTION : config.model;
+    const cloudProvider = provider && isCloudProvider(provider.id);
+    const models = getCatalogModels(catalog, config.provider);
+    const model = provider && getModelCapabilities(catalog, config);
+    const manualModel =
+      cloudProvider && (manualStages[id] || !models.some(({ id }) => id === config.model));
     const isExpanded = expandedStages[id] ?? false;
-    const modelPreview = isBrowserAI
-      ? browserAIModel
-      : isCustomProvider
-        ? customApiModel
-        : config.model;
+    let modelPreview = config.model;
+    if (provider?.id === "browser-ai") modelPreview = browserAIModel;
+    if (provider?.id === "custom") modelPreview = customApiModel;
 
     return (
       <div
@@ -184,9 +326,7 @@ const ModelsSection: React.FC<ModelsSectionProps> = ({
             </span>
             <ChevronDown
               size={16}
-              className={`shrink-0 text-text-muted transition-transform duration-200 ${
-                isExpanded ? "rotate-180" : ""
-              }`}
+              className={`shrink-0 text-text-muted transition-transform duration-200 ${isExpanded ? "rotate-180" : ""}`}
             />
           </div>
         </button>
@@ -211,19 +351,7 @@ const ModelsSection: React.FC<ModelsSectionProps> = ({
                     className={`${selectInput} disabled:cursor-not-allowed`}
                     value={provider?.id ?? ""}
                     disabled={!hasProviders}
-                    onChange={(e) => {
-                      const nextProvider = configuredProviders.find(
-                        ({ id }) => id === e.target.value
-                      );
-                      if (!nextProvider) return;
-                      updateStage(id, {
-                        provider: nextProvider.id,
-                        model:
-                          nextProvider.id === "custom"
-                            ? customApiModel
-                            : PROVIDER_MODELS[nextProvider.id][0],
-                      });
-                    }}
+                    onChange={(event) => changeProvider(id, event.target.value)}
                   >
                     {!provider && (
                       <option value="" disabled>
@@ -243,7 +371,7 @@ const ModelsSection: React.FC<ModelsSectionProps> = ({
                 </div>
               </div>
 
-              {isCloudProvider && (
+              {cloudProvider && (
                 <div className="flex min-w-0 flex-col gap-2">
                   <label htmlFor={`${id}-model`} className={fieldLabel}>
                     Model
@@ -252,19 +380,17 @@ const ModelsSection: React.FC<ModelsSectionProps> = ({
                     <select
                       id={`${id}-model`}
                       className={selectInput}
-                      value={selectValue}
+                      value={manualModel ? CUSTOM_MODEL_OPTION : config.model}
                       onChange={(e) => {
                         const value = e.target.value;
-                        if (value === CUSTOM_MODEL_OPTION) {
-                          updateStage(id, { model: isCustom ? config.model : "" });
-                        } else {
-                          updateStage(id, { model: value });
-                        }
+                        const manual = value === CUSTOM_MODEL_OPTION;
+                        setManualStages((prev) => ({ ...prev, [id]: manual }));
+                        if (!manual) updateStage(id, { model: value });
                       }}
                     >
-                      {PROVIDER_MODELS[config.provider].map((m) => (
-                        <option key={m} value={m}>
-                          {m}
+                      {models.map(({ id, name }) => (
+                        <option key={id} value={id}>
+                          {name === id ? id : `${name} (${id})`}
                         </option>
                       ))}
                       <option value={CUSTOM_MODEL_OPTION}>Custom model ID…</option>
@@ -276,23 +402,21 @@ const ModelsSection: React.FC<ModelsSectionProps> = ({
                   </div>
                 </div>
               )}
+
+              {provider && !cloudProvider && (
+                <div className="flex min-w-0 flex-col gap-2">
+                  <span className={fieldLabel}>Model</span>
+                  <input
+                    className={monoInput}
+                    type="text"
+                    value={modelPreview}
+                    disabled
+                  />
+                </div>
+              )}
             </div>
 
-            {isBrowserAI && (
-              <div className="flex min-w-0 flex-col gap-2">
-                <span className={fieldLabel}>Model</span>
-                <p className="text-sm text-text-secondary">{browserAIModel}</p>
-              </div>
-            )}
-
-            {isCustomProvider && (
-              <div className="flex min-w-0 flex-col gap-2">
-                <span className={fieldLabel}>Model</span>
-                <p className="text-sm text-text-secondary">{customApiModel}</p>
-              </div>
-            )}
-
-            {isCustom && (
+            {manualModel && (
               <div className="flex min-w-0 flex-col gap-2">
                 <label htmlFor={`${id}-custom`} className={fieldLabel}>
                   Custom model ID
@@ -307,6 +431,15 @@ const ModelsSection: React.FC<ModelsSectionProps> = ({
                 />
               </div>
             )}
+
+            <ReasoningField
+              key={`${config.provider}/${config.model}`}
+              stage={id}
+              model={model}
+              selection={config.reasoning}
+              onChange={(reasoning) => updateStage(id, { reasoning })}
+            />
+            {model && <ModelDetails model={model} />}
           </div>
         )}
       </div>
@@ -322,6 +455,15 @@ const ModelsSection: React.FC<ModelsSectionProps> = ({
   return (
     <>
       <BrowserAISection status={browserAIStatus} setStatus={setBrowserAIStatus} />
+      {hasCloudProvider && catalogStatus !== "ready" && (
+        <p className="mb-4 text-xs text-text-muted" role="status">
+          {catalogStatus === "loading"
+            ? "Loading the model catalog…"
+            : catalogStatus === "cached"
+              ? "Using the saved model catalog."
+              : "The model catalog is unavailable. You can enter a model ID manually."}
+        </p>
+      )}
       {!hasProviders && (
         <p className={`${alertInfo} mb-6`}>
           <Info size={15} />

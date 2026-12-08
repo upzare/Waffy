@@ -114,6 +114,7 @@ const ChatContainer: React.FC<ChatContainerProps> = ({
   onRetryMessage,
   onRevertMessage,
 }) => {
+  const interrupted = streaming === "interrupted";
   const sticky = useStickyScroll({
     conversationId,
     messages,
@@ -165,7 +166,7 @@ const ChatContainer: React.FC<ChatContainerProps> = ({
           : "relative flex min-h-0 flex-1 flex-col overflow-hidden"
       }
     >
-      {isGenerating && !hidden && (
+      {isGenerating && !interrupted && !hidden && (
         <div className="flex justify-center items-center p-1 gap-1 bg-[#ffffff10] shadow-[0_10px_25px_0_#000000b0] backdrop-brightness-[0.1] z-10">
           <div className="w-5 h-5 inline-block relative before:content-[''] after:content-[''] before:box-border after:box-border before:w-5 before:h-5 after:w-5 after:h-5 before:rounded-full after:rounded-full before:bg-green-400 after:bg-green-400 before:absolute after:absolute before:left-0 after:left-0 before:top-0 after:top-0 before:animate-iconloader after:animate-iconloader after:[animation-delay:1s] after:opacity-0" />
           <span className="text-[0.6rem] text-white">{statusText}</span>
@@ -244,8 +245,10 @@ const ChatContainer: React.FC<ChatContainerProps> = ({
                               isExecuting={isStreamingMessage && streaming === "execution"}
                               isOutput={isStreamingMessage && streaming === "output"}
                               taskStatus={msg.content.taskStatus}
-                              aborted={msg.aborted}
-                              toolActivityText={isStreamingMessage ? toolActivityText : null}
+                              aborted={isStreamingMessage ? interrupted : msg.aborted}
+                              toolActivityText={
+                                isStreamingMessage && !interrupted ? toolActivityText : null
+                              }
                             />
                           )}
                           {files.length > 0 && (

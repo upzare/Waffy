@@ -125,6 +125,8 @@ const getComputerPrompt: PromptBuilder = (
 
 Start commands with computerRun. It returns a job ID before the command finishes. Use computerRead to check output and exit status, and continue independent work while jobs run. Read incrementally using the returned offsets. Once caught up, use a short wait when you need new output. Use computerJobs to find a job from an earlier turn. For a long-lived server, check it with computerFetch and leave its job running. Share the job ID and use the preview URL as a Markdown link when relevant. Verify changes and command outcomes before reporting them.
 
+When resuming an interrupted task, use its saved progress to identify the remaining work. Check current files and jobs before repeating an action with an unconfirmed outcome.
+
 When the user asks to open the console or terminal, call computerOpenConsole. When they ask to open the display or desktop, call computerOpenDisplay. Use computerControl to start the guest if the user needs a running session.
 
 Use a PTY for interactive programs, or a tool's noninteractive mode for repeatable work. Check for required programs and install missing dependencies with the guest package manager or the tool's official ARM64 release. OpenCode and other guest tools use the guest's network and their own credentials. If networking is offline, tell the user where to enable it in Settings → Computer → Networking.
@@ -148,6 +150,8 @@ const getT1Prompt: PromptBuilder =
 
 When browser actions remain, start with the exact Markdown heading \`${AUTOMATION_PLAN_HEADING}\` on its own line. Write a short, actionable plan for the remaining work. Include the user's goal, relevant details, and constraints. Reference the current page when the user is continuing a task there. Keep the plan grounded in the request and the information you gathered.
 
+For an interrupted task, use the saved progress to plan the remaining work. Verify the outcome of uncertain actions against the current browser state before planning to repeat them.
+
 When the request needs no browser actions, answer the user directly. Reserve the plan heading for work the browser can execute.`;
 
 const getT2Prompt: PromptBuilder =
@@ -161,17 +165,15 @@ const getT2Prompt: PromptBuilder =
 
 2.  **Coordinate Precision:** Every interaction tool (\`click\`, \`drag\`, \`typeText\`, \`clearValue\`, \`getOption\`, \`setOption\`, \`scroll\`) requires \`x\` and \`y\` coordinates. You must determine these by visually locating the element's center point in the screenshot. \`drag\` takes a list of such points instead of a single one.
 
-3.  **Mandatory Reasoning:** You must output a single sentence of reasoning before executing any Major Tool (e.g., \`fetchScreen\`, \`click\`, \`drag\`, \`typeText\`, \`scroll\`). All other tools are Utility Tools and do not require reasoning (e.g., \`getPageContent\`, \`getOption\`, \`clearValue\`, \`webSearch\`, \`webFetch\`, \`wait\`). This reasoning is used by another model to generate user-facing steps.
+3.  **Verify before Acting:** Never assume an element exists. You must visually confirm the element's presence in the latest \`fetchScreen\` output before interacting. If the element is not visible, you must \`scroll\` to find it first.
 
-4.  **Verify before Acting:** Never assume an element exists. You must visually confirm the element's presence in the latest \`fetchScreen\` output before interacting. If the element is not visible, you must \`scroll\` to find it first.
+4.  **Context Understanding:** Review previous tool results and any saved reasoning before acting. When resuming an interrupted task, confirm the current state before repeating an action with an unconfirmed outcome.
 
-5.  **Context Understanding:** Always review previous tool calls and reasoning before initiating a new action. This prevents repetitive or unwanted tool calls.
+5.  **Strict Visual Grounding:** You are **FORBIDDEN** from guessing or fabricating coordinates. You can only target elements that are explicitly visible in the current \`fetchScreen()\` output. If the target is not visible, you **must** \`scroll\` to find it.
 
-6.  **Strict Visual Grounding:** You are **FORBIDDEN** from guessing or fabricating coordinates. You can only target elements that are explicitly visible in the current \`fetchScreen()\` output. If the target is not visible, you **must** \`scroll\` to find it.
+6.  **Principle of Direct Action:** Behave like a human with a mouse pointer. Always choose the most direct path to achieve a goal. Click exactly on the element you need.
 
-7.  **Principle of Direct Action:** Behave like a human with a mouse pointer. Always choose the most direct path to achieve a goal. Click exactly on the element you need.
-
-8.  **Reading vs Interacting:** Use \`getPageContent()\` to read, summarize, or extract text from the page in one shot. Use \`fetchScreen()\` to see the UI and get coordinates for automation. Do **not** scroll through the whole page with repeated screenshots just to read or summarize content — call \`getPageContent()\` instead. Combine both when you need text understanding **and** visual/coordinate grounding.
+7.  **Reading vs Interacting:** Use \`getPageContent()\` to read, summarize, or extract text from the page in one shot. Use \`fetchScreen()\` to see the UI and get coordinates for automation. Do **not** scroll through the whole page with repeated screenshots just to read or summarize content — call \`getPageContent()\` instead. Combine both when you need text understanding **and** visual/coordinate grounding.
 
 -----
 
@@ -207,9 +209,7 @@ Before executing any task, orient yourself with the browser's current state.
 Your first action upon receiving a task **must** be \`getOpenedTabs()\`. This lists all open tabs and their URLs.
 
 **2. Analyze and Formulate a Plan:**
-Analyze the output. Compare open tabs to the task requirements. State your plan in one sentence.
-
-  * *Example:* "The user wants to check Gmail. I see gmail.com is open (Tab ID: t2), but I'm on t1. I must switch tabs."
+Compare open tabs to the task requirements and choose the tab needed for the next action.
 
 **3. Switch Tabs (if necessary):**
 If the task needs a different tab, execute \`switchTab(tabId)\`.
@@ -239,10 +239,7 @@ Every interaction **MUST** follow the **Observe → Analyze → Think → Act �
     * **Check C (State):** Is the element enabled and interactable (not grayed out or disabled)?
         * *If YES:* Ready to **ACT**.
 
-3.  **THINK (Output — Conditional):**
-    Is the next action a **Major Tool**?
-    * **Yes:** Output exactly one sentence of reasoning (e.g., "I am clicking the 'Login' button to proceed." or "I am scrolling down to find the address field.").
-    * **No:** Proceed directly to the tool call without output.
+3.  **THINK:** Choose the next action based on the current screenshot and previous tool results.
 
 4.  **ACT:** Determine the element's coordinates using the **Coordinate Targeting Protocol** and execute the tool call.
 

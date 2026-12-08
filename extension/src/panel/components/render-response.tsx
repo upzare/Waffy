@@ -264,6 +264,10 @@ const RenderResponse = ({
       )}
       <MarkdownContent isAnimating={isInitial}>{content?.response}</MarkdownContent>
 
+      {aborted && !content?.execution?.length && !isExecuting && (
+        <p className="mt-2 text-xs text-text-muted">Task Interrupted</p>
+      )}
+
       {(Boolean(content?.execution?.length) || isExecuting) && (
         <StatusPanel
           expanded={isExecutingExpanded}
@@ -278,7 +282,7 @@ const RenderResponse = ({
         <MarkdownContent isAnimating={isOutput}>{content?.output}</MarkdownContent>
       )}
 
-      {(isInitial || isOutput || toolActivityText || activityPresent) && (
+      {!aborted && (isInitial || isOutput || toolActivityText || activityPresent) && (
         <div className="flex items-center gap-2 mt-1">
           <StreamingLoader />
           <ToolActivityLabel text={toolActivityText} onPresenceChange={setActivityPresent} />

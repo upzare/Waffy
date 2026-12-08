@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
+import { createContext, useContext, useState, type ReactNode } from "react";
 import { CircleAlert, TriangleAlert, X } from "lucide-react";
 import { errorMessage } from "@/lib/errors";
 import { cn, equalJson } from "@/lib/utils";
@@ -31,18 +31,18 @@ const ErrorReporting = createContext<{
 
 export function ErrorReportingProvider({ children }: { children: ReactNode }) {
   const [reports, setReports] = useState(() => new Map<string, string[]>());
-  const reportErrors = useCallback<ReportErrors>((source, errors = [], { append = false } = {}) => {
+  const reportErrors: ReportErrors = (source, errors = [], options) => {
     const incoming = errors.map((error) => errorMessage(error));
     setReports((current) => {
       const previous = current.get(source) ?? [];
-      const messages = [...new Set(append ? [...previous, ...incoming] : incoming)];
+      const messages = [...new Set(options?.append ? [...previous, ...incoming] : incoming)];
       if (equalJson(previous, messages)) return current;
       const next = new Map(current);
       if (messages.length) next.set(source, messages);
       else next.delete(source);
       return next;
     });
-  }, []);
+  };
 
   const errors = [...reports].flatMap(([source, messages]) =>
     messages.map<ReportedNotice>((message) => ({

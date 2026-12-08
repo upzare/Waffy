@@ -24,7 +24,7 @@ export interface PinnedPromptProps {
   onClick?: () => void;
 }
 
-export type StreamingState = "response" | "execution" | "output";
+export type StreamingState = "response" | "execution" | "output" | "interrupted";
 
 export interface ChatContainerProps {
   hidden: boolean;
@@ -43,9 +43,10 @@ export interface InputContainerProps {
   canSend: boolean;
   isGenerating: boolean;
   textareaRef: React.RefObject<HTMLTextAreaElement | null>;
-  fileInputRef: React.RefObject<HTMLInputElement>;
+  fileInputRef: React.RefObject<HTMLInputElement | null>;
   message: string;
   files: File[];
+  acceptedFileTypes: readonly string[];
   inputResetKey: number;
   features: FeatureFlags;
   skills: SkillSummary[];
@@ -97,6 +98,7 @@ export interface Message {
       prompt?: string;
       response?: string;
       execution?: string[];
+      reasoning?: string[];
       output?: string;
     };
     pageSources?: string;
@@ -159,9 +161,13 @@ export type ProviderId =
 
 export type StageId = "base" | "search" | "research" | "computer" | "t1" | "t2" | "t3" | "step";
 
+export type ReasoningEffort =
+  "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "default";
+
 export interface ModelConfig {
   provider: ProviderId;
   model: string;
+  reasoning?: ReasoningEffort | "enabled" | number;
 }
 
 export interface ApiKeys {

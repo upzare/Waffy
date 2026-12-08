@@ -18,6 +18,20 @@ function messageContent(text: string, files?: FileFormat[]): (TextPart | FilePar
   return content;
 }
 
+function assistantHistory(text: Message["content"]["text"]): string {
+  const response = text?.response;
+  const reasoning = text?.reasoning?.join("\n");
+  const output = text?.output;
+  // Readable reasoning travels as assistant text so history also works after switching providers.
+  return [
+    response && `MODEL_RESPONSE:\n${response}`,
+    reasoning && `MODEL_REASONING:\n${reasoning}`,
+    output && `TASK_OUTPUT:\n${output}`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
 export function withSkillInstructions(
   messages: ModelMessage[],
   { name, instructions }: Pick<StoredSkill, "name" | "instructions">
@@ -25,7 +39,9 @@ export function withSkillInstructions(
   const userMessage = messages.at(-1);
   if (userMessage?.role !== "user") throw new Error("A skill requires a user message.");
   const content =
-    typeof userMessage.content === "string" ? messageContent(userMessage.content) : userMessage.content;
+    typeof userMessage.content === "string"
+      ? messageContent(userMessage.content)
+      : userMessage.content;
   return [
     ...messages.slice(0, -1),
     {
@@ -53,11 +69,7 @@ export function buildConversationMessages(
       const content = messageContent(taggedPrompt, files);
       if (content.length) messages.push({ role: "user", content });
     } else if (message.id.startsWith("assistant-")) {
-      let response = text?.output || text?.response || "";
-      if (message.aborted) {
-        response = `TASK_STATUS: INTERRUPTED\n\nCOMPLETED_STEPS: ${text?.execution ?? []}\n\nAGENT_RESPONSE: ${response}`;
-      }
-      const content = messageContent(response, files);
+      const content = messageContent(assistantHistory(text), files);
       if (content.length) messages.push({ role: "assistant", content });
     }
   }
@@ -66,37 +78,38 @@ export function buildConversationMessages(
 }
 
 export function buildExecutionMessages(
-  task: string,
+  prompt: string,
   files: FileFormat[],
   conversation: Message[]
 ): ModelMessage[] {
   const messages: ModelMessage[] = [];
   let pendingFiles: FileFormat[] = [];
   for (const message of conversation) {
-    const { text, files, task, taskStatus } = message.content;
+    const { text, files, task } = message.content;
     if (message.id.startsWith("user-")) {
       pendingFiles = files ?? [];
     } else if (message.id.startsWith("assistant-")) {
-      if (text?.output && task) {
-        const status = message.aborted ? "INTERRUPTED" : (taskStatus ?? "");
-        const response = `TASK_STATUS: ${status}\n\nAGENT_OUTPUT: ${text.output}`;
-        messages.push(
-          { role: "user", content: messageContent(task, pendingFiles) },
-          { role: "assistant", content: messageContent(response, files) }
-        );
+      if (task) {
+        const history = assistantHistory(text);
+        if (history) {
+          messages.push(
+            { role: "user", content: messageContent(task, pendingFiles) },
+            { role: "assistant", content: messageContent(history, files) }
+          );
+        }
       }
       pendingFiles = [];
     }
   }
-  messages.push({ role: "user", content: messageContent(task, files) });
+  messages.push({ role: "user", content: messageContent(prompt, files) });
   return messages;
 }
 
-export function buildTaskOutputMessages(task: string, executionOutput: string): ModelMessage[] {
+export function buildTaskOutputMessages(task: string, executionReport: string): ModelMessage[] {
   return [
     {
       role: "user",
-      content: [{ type: "text", text: `**Task:**\n${task}\n\n**Output:**\n${executionOutput}` }],
+      content: [{ type: "text", text: `**Task:**\n${task}\n\n**Output:**\n${executionReport}` }],
     },
   ];
 }

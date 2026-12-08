@@ -17,13 +17,15 @@ import {
   getBrowserAIStatus,
   type BrowserAIStatus,
 } from "@/lib/llm/browser-ai";
-import { DEFAULT_MODELS, PROVIDER_MODELS } from "@/lib/llm/model";
+import { DEFAULT_MODELS } from "@/lib/llm/model";
+import { getCatalogModels, type CatalogModel, type CatalogState } from "@/lib/llm/model-catalog";
+import { useModelCatalog } from "@/lib/llm/use-model-catalog";
 import {
   BROWSER_AI_PROVIDER,
   CUSTOM_PROVIDER,
   PROVIDERS,
   getProviderMeta,
-  type CloudProviderId,
+  isCloudProvider,
 } from "@/lib/llm/providers";
 import { Switch } from "@/components/ui/switch";
 import { connectComputer } from "@/lib/computer/connection";
@@ -125,10 +127,6 @@ function assignStages(provider: ProviderId, model: string): Record<StageId, Mode
   >;
 }
 
-function isCloudProvider(provider: ProviderId): provider is CloudProviderId {
-  return provider !== "browser-ai" && provider !== "custom";
-}
-
 const Onboarding = () => {
   const [step, setStep] = useState(0);
   const [done, setDone] = useState(false);
@@ -139,7 +137,14 @@ const Onboarding = () => {
   const [customModel, setCustomModel] = useState("");
   const [customKey, setCustomKey] = useState("");
   const [customKeyVisible, setCustomKeyVisible] = useState(false);
-  const [model, setModel] = useState("");
+  const [modelOverride, setModelOverride] = useState<string>();
+  const { catalog, status: catalogStatus } = useModelCatalog(
+    provider !== null && isCloudProvider(provider)
+  );
+  const models = provider ? getCatalogModels(catalog, provider) : [];
+  let model = modelOverride ?? models[0]?.id ?? "";
+  if (provider === "custom") model = customModel;
+  if (provider === "browser-ai") model = "default";
   const [featureSearch, setFeatureSearch] = useState(DEFAULT_FEATURES.featureSearch);
   const [featureResearch, setFeatureResearch] = useState(DEFAULT_FEATURES.featureResearch);
   const [featureAutomation, setFeatureAutomation] = useState(DEFAULT_FEATURES.featureAutomation);
@@ -186,12 +191,12 @@ const Onboarding = () => {
   }, [provider]);
 
   const chooseProvider = (id: ProviderId) => {
-    if (provider !== id) setApiKey("");
+    if (provider !== id) {
+      setApiKey("");
+      setModelOverride(undefined);
+    }
     setProvider(id);
     setKeyVisible(false);
-    if (id !== "browser-ai" && id !== "custom") {
-      setModel(PROVIDER_MODELS[id][0] ?? "");
-    }
   };
 
   const refreshBrowserStatus = async () => {
@@ -249,11 +254,7 @@ const Onboarding = () => {
       if (provider === "custom") return customBaseUrl.trim().length > 0;
       return apiKey.trim().length > 0;
     }
-    if (step === 3) {
-      if (provider === "browser-ai") return true;
-      if (provider === "custom") return customModel.trim().length > 0;
-      return model.trim().length > 0;
-    }
+    if (step === 3) return model.trim().length > 0;
     return Boolean(computer && limits && record);
   })();
 
@@ -263,8 +264,7 @@ const Onboarding = () => {
     setSaveError(null);
     try {
       const specification = validateComputer(computer, limits);
-      const modelId =
-        provider === "browser-ai" ? "default" : provider === "custom" ? customModel.trim() : model;
+      const modelId = model.trim();
       await updateAppSettings(
         ({ settings, apiKeys }) => {
           const nextSettings: Settings = {
@@ -277,7 +277,7 @@ const Onboarding = () => {
             models: assignStages(provider, modelId),
             customApi:
               provider === "custom"
-                ? { baseUrl: customBaseUrl.trim(), model: customModel.trim() }
+                ? { baseUrl: customBaseUrl.trim(), model: modelId }
                 : settings.customApi,
           };
           const nextKeys: ApiKeys = { ...apiKeys };
@@ -392,9 +392,9 @@ const Onboarding = () => {
                     <ModelStep
                       provider={provider}
                       model={model}
-                      onModel={setModel}
-                      customModel={customModel}
-                      onCustomModel={setCustomModel}
+                      models={models}
+                      catalogStatus={catalogStatus}
+                      onModel={provider === "custom" ? setCustomModel : setModelOverride}
                     />
                   ) : null}
                   {step === computerStep && provider ? (
@@ -409,7 +409,7 @@ const Onboarding = () => {
                   {step === finishStep && provider ? (
                     <FinishStep
                       provider={provider}
-                      model={provider === "custom" ? customModel : model}
+                      model={model}
                       flags={flags}
                       onFlag={setFlag}
                     />
@@ -819,15 +819,15 @@ const BrowserAiConnect = ({
 const ModelStep = ({
   provider,
   model,
+  models,
+  catalogStatus,
   onModel,
-  customModel,
-  onCustomModel,
 }: {
   provider: ProviderId;
   model: string;
+  models: CatalogModel[];
+  catalogStatus: CatalogState["status"];
   onModel: (value: string) => void;
-  customModel: string;
-  onCustomModel: (value: string) => void;
 }) => {
   if (provider === "browser-ai") {
     return (
@@ -841,62 +841,57 @@ const ModelStep = ({
     );
   }
 
-  if (provider === "custom") {
-    return (
-      <div>
-        <StepHeading
-          eyebrow="04 · Model"
-          title="Name the model."
-          body="This is the model id your server expects, such as llama3.1."
-        />
-        <label className="mt-8 flex flex-col gap-2">
-          <span className="text-sm font-medium text-white/70">Model ID</span>
-          <input
-            className={`${fieldClass} font-mono`}
-            type="text"
-            placeholder="llama3.1"
-            value={customModel}
-            onChange={(event) => onCustomModel(event.target.value)}
-            autoComplete="off"
-            spellCheck={false}
-          />
-        </label>
-      </div>
-    );
-  }
-
-  const models = PROVIDER_MODELS[provider];
+  const custom = provider === "custom";
+  const showCatalogStatus = !custom && (catalogStatus === "loading" || catalogStatus === "unavailable");
   return (
     <div>
       <StepHeading
         eyebrow="04 · Model"
-        title="Pick the model."
-        body="Waffy will use this model for all stages. You can change it later in settings."
+        title={custom ? "Name the model." : "Pick the model."}
+        body={
+          custom
+            ? "This is the model ID your server expects, such as llama3.1."
+            : "Waffy will use this model for all stages. You can change it later in settings."
+        }
       />
-      <div
-        className="mt-8 flex max-h-[min(24rem,52vh)] flex-col gap-2 overflow-y-auto pr-1"
-        role="listbox"
-        aria-label="Model"
-      >
-        {models.map((id) => {
-          const selected = model === id;
-          return (
-            <button
-              key={id}
-              type="button"
-              role="option"
-              aria-selected={selected}
-              onClick={() => onModel(id)}
-              className={`rounded-xl border px-4 py-3 text-left font-mono text-sm transition-colors ${selected
-                ? "border-[#00ff00] bg-[#00ff00]/15 text-white"
-                : "border-white/10 bg-white/4 text-white/70 hover:border-white/25 hover:text-white"
-                }`}
-            >
-              {id}
-            </button>
-          );
-        })}
-      </div>
+      {models.length > 0 && (
+        <label className="mt-8 flex flex-col gap-2">
+          <span className="text-sm font-medium text-white/70">Model</span>
+          <select
+            className={`${fieldClass} font-mono`}
+            value={models.some(({ id }) => id === model) ? model : ""}
+            onChange={(event) => onModel(event.target.value)}
+          >
+            <option value="" disabled>
+              Select a model
+            </option>
+            {models.map(({ id, name }) => (
+              <option key={id} value={id}>
+                {name === id ? id : `${name} (${id})`}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {showCatalogStatus && (
+        <p className="mt-6 text-sm text-white/60" role="status">
+          {catalogStatus === "loading"
+            ? "Loading the model catalog…"
+            : "The model catalog is unavailable."}
+        </p>
+      )}
+      <label className={`${custom ? "mt-8" : "mt-4"} flex flex-col gap-2`}>
+        <span className="text-sm font-medium text-white/70">Model ID</span>
+        <input
+          className={`${fieldClass} font-mono`}
+          type="text"
+          placeholder={custom ? "llama3.1" : undefined}
+          value={model}
+          onChange={(event) => onModel(event.target.value)}
+          autoComplete="off"
+          spellCheck={false}
+        />
+      </label>
     </div>
   );
 };
