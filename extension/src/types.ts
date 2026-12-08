@@ -93,6 +93,8 @@ export interface SkillMention extends Pick<SkillSummary, "id" | "revision" | "na
 
 export interface Message {
   id: string;
+  startedAt?: number;
+  endedAt?: number;
   content: {
     text?: {
       prompt?: string;

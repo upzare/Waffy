@@ -551,11 +551,21 @@ const App = () => {
         // A reply left unfinished when the panel closes appears as interrupted when reopened.
         const assistant: Message = {
           id: assistantId,
+          startedAt: Date.now(),
           mode,
           aborted: true,
           content: retrying && mode === "computer" ? { computer: [] } : {},
         };
         const controller = new AbortController();
+        let interruptedAt: number | undefined;
+        const saveInterruption = () => {
+          const endedAt = (interruptedAt ??= Date.now());
+          return updateAssistantMessage((msg) => ({ ...msg, aborted: true, endedAt }), true)?.catch(
+            (error) => reportErrors("chat-response", [error], { append: true })
+          );
+        };
+        const onAbort = () => void saveInterruption();
+        controller.signal.addEventListener("abort", onAbort, { once: true });
         abortControllerRef.current = controller;
         assistantIdRef.current = assistantId;
         setStreamingMessageId(assistantId);
@@ -601,9 +611,11 @@ const App = () => {
             );
           }
           assertNotAborted();
-          await updateAssistantMessage((msg) => ({ ...msg, aborted: false }), true);
+          const endedAt = Date.now();
+          await updateAssistantMessage((msg) => ({ ...msg, aborted: false, endedAt }), true);
           assertNotAborted();
         } catch (error) {
+          const saved = saveInterruption();
           if (controller.signal.aborted) {
             showError(USER_INTERRUPTED_MESSAGE);
           } else if (
@@ -614,10 +626,9 @@ const App = () => {
           } else {
             showError(error);
           }
-          await updateAssistantMessage((msg) => ({ ...msg, aborted: true }), true)?.catch((error) =>
-            reportErrors("chat-response", [error], { append: true })
-          );
+          await saved;
         } finally {
+          controller.signal.removeEventListener("abort", onAbort);
           setStreaming(null);
           setStreamingMessageId(null);
           setStatusText("");

@@ -25,6 +25,9 @@ interface RenderResponseProps {
   computerCommandsUrl?: string;
   taskStatus?: string;
   aborted?: boolean;
+  startedAt?: number;
+  endedAt?: number;
+  today: string;
   isInitial?: boolean;
   isExecuting?: boolean;
   isOutput?: boolean;
@@ -89,6 +92,21 @@ const getTaskOutcome = (taskStatus: string): StatusInfo | undefined => {
   if (taskStatus === "success") return { icon: CheckCircle2, label: "Task Completed" };
   if (taskStatus === "suspended") return { icon: CirclePause, label: "Task Suspended" };
   if (taskStatus === "failed") return { icon: CircleX, label: "Task Failed" };
+};
+
+const formatWorkDuration = (milliseconds: number) => {
+  const totalSeconds = Math.max(0, Math.floor(milliseconds / 1000));
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor(totalSeconds / 60) % 60;
+  const seconds = totalSeconds % 60;
+  return [hours && `${hours}h`, minutes && `${minutes}m`, `${seconds}s`].filter(Boolean).join(" ");
+};
+
+const formatEndTime = (endTime: Date, today: string) => {
+  const time = endTime.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  if (endTime.toDateString() === today) return time;
+  const date = endTime.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return `${date} at ${time}`;
 };
 
 const MarkdownContent = ({
@@ -233,6 +251,9 @@ const RenderResponse = ({
   computerCommandsUrl,
   taskStatus = "",
   aborted = false,
+  startedAt,
+  endedAt,
+  today,
   isInitial = false,
   isExecuting = false,
   isOutput = false,
@@ -242,6 +263,12 @@ const RenderResponse = ({
   const [activityPresent, setActivityPresent] = useState(false);
   const executing = isExecuting && !aborted;
   const outcome = aborted ? { icon: CirclePause, label: "Actions" } : getTaskOutcome(taskStatus);
+  const endTime = endedAt === undefined ? undefined : new Date(endedAt);
+  const workLabel = aborted
+    ? "Task Interrupted"
+    : startedAt !== undefined && endedAt !== undefined
+      ? `Worked for ${formatWorkDuration(endedAt - startedAt)}`
+      : undefined;
 
   return (
     <div className="w-full">
@@ -270,7 +297,17 @@ const RenderResponse = ({
 
       {computerCommandsUrl && <ViewCommandsButton url={computerCommandsUrl} />}
 
-      {aborted && <p className="mt-3 text-xs text-text-muted">Task Interrupted</p>}
+      {workLabel && (
+        <p className="mt-3 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-[11px] text-text-muted">
+          <span>{workLabel}</span>
+          {endTime && (
+            <span className="inline-flex items-baseline gap-1.5 whitespace-nowrap">
+              <span aria-hidden="true">•</span>
+              <time dateTime={endTime.toISOString()}>{formatEndTime(endTime, today)}</time>
+            </span>
+          )}
+        </p>
+      )}
     </div>
   );
 };
