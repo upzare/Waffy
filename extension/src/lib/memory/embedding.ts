@@ -1,7 +1,7 @@
 import { env, pipeline, type FeatureExtractionPipeline } from "@huggingface/transformers";
 import Browser from "webextension-polyfill";
+import assets from "./model-assets.json";
 
-const MODEL = "Xenova/all-MiniLM-L6-v2";
 const DIMENSIONS = 384;
 const WASM_MJS = "ort/ort-wasm-simd-threaded.asyncify.mjs";
 const WASM_BINARY = "ort/ort-wasm-simd-threaded.asyncify.wasm";
@@ -15,6 +15,10 @@ function configureRuntime(): void {
   if (!wasm) {
     throw new Error("Local embedding runtime is unavailable in this page.");
   }
+  env.allowLocalModels = true;
+  env.allowRemoteModels = false;
+  env.localModelPath = Browser.runtime.getURL(assets.directory);
+  env.useBrowserCache = false;
   wasm.numThreads = 1;
   wasm.proxy = false;
   wasm.wasmPaths = {
@@ -26,7 +30,10 @@ function configureRuntime(): void {
 async function getPipeline(): Promise<FeatureExtractionPipeline> {
   if (!pipelinePromise) {
     configureRuntime();
-    pipelinePromise = pipeline("feature-extraction", MODEL).catch((error) => {
+    pipelinePromise = pipeline("feature-extraction", assets.id, {
+      device: "wasm",
+      dtype: "q8",
+    }).catch((error) => {
       pipelinePromise = null;
       throw error;
     });

@@ -13,7 +13,6 @@ export const ACTIONS = {
   captureVisibleTab: "CAPTURE_VISIBLE_TAB",
   webSearch: "WEB_SEARCH",
   webFetch: "WEB_FETCH",
-  reloadPanel: "RELOAD_PANEL",
   getToolsOverlayState: "GET_TOOLS_OVERLAY_STATE",
   syncToolsOverlay: "SYNC_TOOLS_OVERLAY",
   capture: "CAPTURE",

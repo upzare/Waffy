@@ -1,0 +1,10 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "allowImportingTsExtensions": true,
+    "lib": ["ESNext"],
+    "noEmit": true,
+    "types": ["bun"]
+  },
+  "include": ["*.ts", "../webpack.config.ts"]
+}

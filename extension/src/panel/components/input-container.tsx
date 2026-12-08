@@ -3,21 +3,18 @@ import toast from "react-hot-toast";
 import { CircleStop, File, Globe, Paperclip, Send, X } from "lucide-react";
 import { Mention, MentionsInput, makeTriggerRegex } from "react-mentions-ts";
 import type { InputContainerProps } from "../../types";
-import { getSlashCommands } from "../utils/slash-commands";
+import { getSlashCommands, SLASH_MARKUP } from "../utils/slash-commands";
 import { SKILL_MARKUP } from "../utils/skill-mentions";
 import { LITERAL_TEXT_MARKUP, literalCharacter } from "../utils/literal-text";
+import { attachmentError } from "../utils/file-handler";
 import { useWindowTabs } from "../hooks/use-window-tabs";
 import {
   MENTION_CHIP_COMPOSER_CLASS,
   MENTION_CHIP_MUTED_CLASS,
   MUTED_PAGE_MARKUP,
   PAGE_MARKUP,
-  SLASH_MARKUP,
   type WindowPage,
 } from "../utils/page-mentions";
-
-const SUPPORTED_TYPES = ["image/jpeg", "image/png", "image/gif", "text/plain", "application/pdf"];
-const MAX_UPLOAD_SIZE = 5 * 1024 * 1024;
 
 const INPUT_CLASS = "box-border max-h-50 min-h-12 w-full resize-none border-none bg-transparent py-3.5 pr-18 pl-2.5 caret-current outline-none text-[0.9rem] text-white placeholder:text-[0.875rem] placeholder:text-white/40 [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar]:bg-[#22222299] [&::-webkit-scrollbar-thumb]:bg-white/30";
 
@@ -103,11 +100,13 @@ function SkillRow({
 }
 
 function InputContainer({
+  canSend,
   isGenerating,
   textareaRef,
   fileInputRef,
   message,
   files,
+  acceptedFileTypes,
   inputResetKey,
   features,
   skills,
@@ -116,7 +115,6 @@ function InputContainer({
   onSendMessage,
   onStopGeneration,
 }: InputContainerProps) {
-  const canSend = message.trim().length > 0 || files.length > 0;
   const [filePreviews, setFilePreviews] = useState<string[]>([]);
   const [isFileDrag, setIsFileDrag] = useState(false);
   const [suggestionKind, setSuggestionKind] = useState<keyof typeof suggestionTitles>("command");
@@ -203,18 +201,14 @@ function InputContainer({
   const addFiles = (incoming: File[]) => {
     if (isGenerating || incoming.length === 0) return;
 
+    const accepted: File[] = [];
     for (const file of incoming) {
-      if (!SUPPORTED_TYPES.includes(file.type)) {
-        toast.error("Unsupported File Type", { duration: 3000 });
-        return;
-      }
-      if (file.size > MAX_UPLOAD_SIZE) {
-        toast.error("File Size Exceeded", { duration: 3000 });
-        return;
-      }
+      const error = attachmentError(file, acceptedFileTypes);
+      if (error) toast.error(error, { duration: 3000 });
+      else accepted.push(file);
     }
 
-    setFiles((prev) => [...prev, ...incoming]);
+    if (accepted.length) setFiles((prev) => [...prev, ...accepted]);
   };
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -444,7 +438,7 @@ function InputContainer({
                 type="file"
                 hidden
                 multiple
-                accept={SUPPORTED_TYPES.join(",")}
+                accept={acceptedFileTypes.join(",")}
                 onChange={handleFileUpload}
               />
               <button

@@ -1,4 +1,5 @@
 import { useRef, useState, type MouseEvent } from "react";
+import { NoticeList, useErrorReporting } from "@/components/notices";
 import { Eye, EyeOff, Plus } from "lucide-react";
 import {
   Dialog,
@@ -10,7 +11,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
-import { errorMessage } from "@/lib/errors";
 import { mcpErrorMessage, mcpRedirectUrl, testMcpServer } from "@/lib/mcp/client";
 import {
   prepareMcpServer,
@@ -20,7 +20,6 @@ import {
   type McpServerInput,
 } from "@/lib/mcp/storage";
 import {
-  alertError,
   dangerButton,
   fieldLabel,
   monoInput,
@@ -211,16 +210,17 @@ interface McpServersSectionProps {
 }
 
 export default function McpServersSection({ servers, saving, onStage }: McpServersSectionProps) {
+  const { errors, reportErrors } = useErrorReporting();
   const [dialog, setDialog] = useState<ServerDialog | null>(null);
   const [tests, setTests] = useState<Partial<Record<string, TestReport>>>({});
   const [busy, setBusy] = useState<string | null>(null);
-  const [dialogError, setDialogError] = useState("");
+  const [dialogErrorSource, setDialogErrorSource] = useState<string>();
   const operationPending = useRef(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
 
   const show = (next: ServerDialog | null) => {
-    setDialogError("");
+    setDialogErrorSource(undefined);
     setDialog(next);
   };
 
@@ -232,20 +232,24 @@ export default function McpServersSection({ servers, saving, onStage }: McpServe
   const manage = (serverId: string) => show({ view: "manage", serverId });
 
   const update = (input: McpServerInput, previous?: McpServerDraft) => {
+    reportErrors("mcp-edit");
     try {
       const draft = prepareMcpServer(input, previous);
       onStage(previous, draft);
       show(null);
     } catch (error) {
-      setDialogError(errorMessage(error));
+      setDialogErrorSource("mcp-edit");
+      reportErrors("mcp-edit", [error]);
     }
   };
 
   const test = async (config: McpServerDraft, signIn = false) => {
     if (operationPending.current) return;
     const { server } = config;
+    const source = `mcp-test-${server.id}`;
     operationPending.current = true;
-    setDialogError("");
+    setDialogErrorSource(undefined);
+    reportErrors(source);
     setBusy(signIn ? "Waiting for OAuth sign-in…" : "Testing connection…");
     setTests((previous) => ({ ...previous, [server.id]: undefined }));
     try {
@@ -254,7 +258,8 @@ export default function McpServersSection({ servers, saving, onStage }: McpServe
         onStage(config, { ...config, server: { ...server, revision: report.revision }, oauth });
       setTests((previous) => ({ ...previous, [server.id]: report }));
     } catch (error) {
-      setDialogError(mcpErrorMessage(error));
+      setDialogErrorSource(source);
+      reportErrors(source, [mcpErrorMessage(error)]);
     } finally {
       operationPending.current = false;
       setBusy(null);
@@ -374,11 +379,10 @@ export default function McpServersSection({ servers, saving, onStage }: McpServe
             )}
           </DialogHeader>
 
-          {dialogError && (
-            <p role="alert" className={alertError}>
-              {dialogError}
-            </p>
-          )}
+          <NoticeList
+            notices={errors.filter(({ source }) => source === dialogErrorSource)}
+            label="MCP server notices"
+          />
           {busy && (
             <p role="status" className={panelSubtitle}>
               {busy}

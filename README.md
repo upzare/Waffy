@@ -41,11 +41,11 @@ Waffy can automatically remember lasting details from your conversations, such a
 
 Skills give Waffy instructions you can reuse for tasks such as comparing products, reviewing a page, or formatting research notes. Go to **Settings → Skills**, choose **Import SKILL.md**, confirm the import, and select **Save Changes**.
 
-Type `$` in the composer to pick a skill for one message. For example, use `/research $compare-products Compare @Laptop A and @Laptop B` to combine a skill with Research mode and two tabs. Skills work with Chat, Search, Research, and Automation. Import a file with the same skill name to review and replace the installed version. See the [Agent Skills file specification](https://agentskills.io/specification).
+Type `$` in the composer to pick a skill for one message. For example, use `/research $compare-products Compare @Laptop A and @Laptop B` to combine a skill with Research mode and two tabs. Skills work with Chat, Search, Research, Computer, and Automation. Import a file with the same skill name to review and replace the installed version. See the [Agent Skills file specification](https://agentskills.io/specification).
 
 ### MCP server integrations
 
-Waffy’s built-in MCP client can discover and call tools from the Model Context Protocol (MCP) servers you enable. Depending on the server, these tools can search connected documents or update records in another app. MCP tools are available in Chat, Search, Research, and the planning and execution stages of Automation.
+Waffy’s built-in MCP client can discover and call tools from the Model Context Protocol (MCP) servers you enable. Depending on the server, these tools can search connected documents or update records in another app. MCP tools are available in Chat, Search, Research, Computer, and the planning and execution stages of Automation.
 
 1. Go to **Settings → MCP Servers → Add server**. Enter a name and a Streamable HTTP endpoint.
 2. Choose **None**, **Bearer token**, or **OAuth** for authentication and select **Add server**.
@@ -59,6 +59,18 @@ Enable automation in **Settings → General** or during setup. Use `/automate` w
 
 Waffy plans the task and uses screenshots to locate page elements. It can click, type, drag, scroll, choose dropdown options, and open or switch tabs. For execution, use a vision model that can locate UI elements in screenshots, such as **gemini-3.6-flash**.
 
+### Linux computer
+
+Waffy provisions one local ARM64 Debian computer on installation. First-run setup lets you choose its virtual CPU count, memory, and network before starting it. **Settings → Computer** is where you manage power, disks and backups, boot mode, display, audio, and peripherals. Audio playback starts off.
+
+Use `/computer` to have Waffy run tasks in the guest. For example, ask it to clone a repository into its home directory, install dependencies, run tests, and start a local service. Commands return a job ID and run while the agent does other work. The side panel shows each command, recent output, and its exit status, and saves them with the conversation. The agent can read new output, send terminal input, interrupt jobs, and check a guest web server. The guest and active jobs can continue after the chat panel closes while Chrome stays open.
+
+To share a shell with the agent, ask it to work in the live console and hand it back when finished. Open **Settings → Computer → Console** to watch the output. Keyboard input pauses while the agent has control. It returns when the agent finishes or you select **Stop** in chat. You can also use **Take back control** in the console.
+
+Offline is the default network in setup. For `git clone`, package installation, or tools such as OpenCode, choose a network in setup or in **Settings → Computer → Networking**. Reboot the computer after changing its network in Settings. The guest uses its own credentials. Computer mode uses Chrome's connection for web searches and page fetches when Search Mode is enabled.
+
+Configure the required **Computer Model** in **Settings → Models**.
+
 ### Local and cloud AI models
 
 Choose a provider and a model for each stage in **Settings → Models**.
@@ -68,6 +80,7 @@ Choose a provider and a model for each stage in **Settings → Models**.
 | Base      | Handles chat, Draft & Rewrite, chat titles, and memory summaries |
 | Search    | Answers questions using web search                               |
 | Research  | Synthesizes information from the page and the web                |
+| Computer  | Runs the Linux computer agent                                    |
 | Planning  | Turns a request into an automation plan                          |
 | Execution | Uses screenshots to interact with web pages                      |
 | Output    | Checks the outcome and reports what happened                     |
@@ -111,6 +124,10 @@ bun run build
 
 The build writes the unpacked extension to `build/` and a `<name>-<version>.zip` archive to `.output/` using the manifest name and version.
 
+The first build downloads the pinned Debian image, verifies its SHA-256 hash, and caches it in `extension/.cache/unkernel/`. Webpack includes the Debian image, the Unkernel WebAssembly kernel, and the SDK and its workers in both outputs. The installed extension boots from those packaged files.
+
+The first build also downloads the pinned `all-MiniLM-L6-v2` files, verifies their SHA-256 hashes, and caches them in `extension/.cache/memory-model/`. Both outputs include the model and tokenizer for offline memory embeddings.
+
 ### Load the unpacked extension
 
 1. Open `chrome://extensions`, `edge://extensions`, or `brave://extensions`.
@@ -122,7 +139,7 @@ The build writes the unpacked extension to `build/` and a `<name>-<version>.zip`
 
 1. Open **Extension settings** from the side panel, or right-click the toolbar icon and choose **Options**.
 2. Add an API key, use Browser built-in AI, or connect a custom endpoint.
-3. Choose models under **Models** and manage optional features in **General**, **Memory**, **Skills**, and **MCP Servers**.
+3. Choose models under **Models** and manage features in **General**, **Memory**, **Skills**, **MCP Servers**, and **Computer**.
 
 ## Project structure
 
@@ -131,11 +148,13 @@ extension/
   public/                  Manifest, icons, static assets
   src/
     panel/                 Chat, history, and composer
-    settings/              Models, memory, Skills, MCP servers, and general options
+    computer-*/            VM host, console, display, and guest preview pages
+    settings/              Models, memory, Skills, MCP, and extension settings
     setup/                 First-run setup
     release/               Update notes
     lib/
       llm/                 Model providers, prompts, tools, and streaming
+      computer/            Computer mode, guest runtime, and tools
       memory/              On-device embeddings and saved facts
       skills/              SKILL.md parsing and storage
       mcp/                 MCP connections and tool calls
@@ -151,7 +170,7 @@ build/                     Production output (load this unpacked)
 
 ## Privacy
 
-Waffy stores API keys, settings, and MCP credentials in extension storage. Chat history, imported Skills, and saved memory are stored in IndexedDB. Waffy computes memory embeddings on your device with `all-MiniLM-L6-v2`.
+Waffy stores API keys, settings, and MCP credentials in extension storage. Chat history, imported Skills, and saved memory are stored in IndexedDB. Waffy computes memory embeddings on your device with the bundled `all-MiniLM-L6-v2` model.
 
 Built-in Browser AI runs on your device. If you choose a cloud model, requests go directly from your browser to the provider with the context needed for the task, which can include page content, screenshots, selected text, skill instructions, or recalled facts. Web search sends queries to DuckDuckGo. Connected MCP servers receive the arguments for their tool calls, and tool results can be sent to your chosen model.
 

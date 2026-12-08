@@ -12,9 +12,14 @@ import ZipPlugin from "zip-webpack-plugin";
 import LicensePlugin from "webpack-license-plugin";
 import ReactRefreshTypeScript from "react-refresh-typescript";
 import { defineReactCompilerLoaderOption, reactCompilerLoader } from "react-compiler-webpack";
+import { prepareMemoryModelAssets } from "./build-tools/memory-model-assets.ts";
+import { prepareUnkernelAssets } from "./build-tools/unkernel-assets.ts";
 
 const EXTENSION_DIR = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(EXTENSION_DIR, "..");
+const SRC_DIR = path.join(EXTENSION_DIR, "src");
+const PANEL_DIR = path.join(SRC_DIR, "panel");
+const COMPUTER_PAGES = ["vm-host", "console", "commands", "display", "preview"];
 const ONNX_DIST = path.dirname(fileURLToPath(import.meta.resolve("onnxruntime-web")));
 const ONNX_WASM_FILES = [
   "ort-wasm-simd-threaded.asyncify.mjs",
@@ -54,7 +59,13 @@ const config: webpack.Configuration = {
     settings: path.join(EXTENSION_DIR, "src", "settings", "index.tsx"),
     setup: path.join(EXTENSION_DIR, "src", "setup", "index.tsx"),
     release: path.join(EXTENSION_DIR, "src", "release", "index.tsx"),
-    main: path.join(EXTENSION_DIR, "src", "panel", "index.tsx"),
+    main: path.join(PANEL_DIR, "index.tsx"),
+    ...Object.fromEntries(
+      COMPUTER_PAGES.map((page) => [
+        page,
+        path.join(SRC_DIR, `computer-${page}`, page === "vm-host" ? "index.ts" : "index.tsx"),
+      ])
+    ),
   },
 
   output: {
@@ -159,21 +170,17 @@ const config: webpack.Configuration = {
     new LicensePlugin({
       outputFilename: "licenses.json",
     }),
-    new CopyWebpackPlugin({
-      patterns: [
-        {
-          from: path.resolve(EXTENSION_DIR, "public"),
-          to: path.join(ROOT_DIR, "build"),
-          force: true,
-        },
-        ...ONNX_WASM_FILES.map((file) => ({
-          from: path.join(ONNX_DIST, file),
-          to: path.join(ROOT_DIR, "build", "ort", file),
-        })),
-      ],
-    }),
+    ...COMPUTER_PAGES.map(
+      (page) =>
+        new HtmlWebpackPlugin({
+          template: path.join(SRC_DIR, `computer-${page}`, `${page}.html`),
+          filename: `${page}.html`,
+          chunks: [page],
+          cache: false,
+        })
+    ),
     new HtmlWebpackPlugin({
-      template: path.join(EXTENSION_DIR, "src", "panel", "panel.html"),
+      template: path.join(PANEL_DIR, "panel.html"),
       filename: "panel.html",
       chunks: ["main"],
       cache: false,
@@ -239,4 +246,34 @@ if (process.env.NODE_ENV === "development") {
   };
 }
 
-export default config;
+export default async function configure(): Promise<webpack.Configuration> {
+  const [memoryModelAssets, unkernelAssets] = await Promise.all([
+    prepareMemoryModelAssets(),
+    prepareUnkernelAssets(),
+  ]);
+
+  return {
+    ...config,
+    plugins: [
+      ...(config.plugins ?? []),
+      new CopyWebpackPlugin({
+        patterns: [
+          {
+            from: path.resolve(EXTENSION_DIR, "public"),
+            force: true,
+            globOptions: { ignore: ["**/.DS_Store"] },
+          },
+          { from: path.resolve(ROOT_DIR, "LICENSE"), to: "LICENSE", toType: "file" },
+          ...ONNX_WASM_FILES.map((file) => ({
+            from: path.join(ONNX_DIST, file),
+            to: `ort/${file}`,
+          })),
+          ...[...memoryModelAssets, ...unkernelAssets].map((asset) => ({
+            ...asset,
+            toType: "file" as const,
+          })),
+        ],
+      }),
+    ],
+  };
+}

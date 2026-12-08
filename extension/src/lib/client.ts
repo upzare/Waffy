@@ -1,10 +1,16 @@
 import Browser from "webextension-polyfill";
+import {
+  applyComputerSettings,
+  computerKey,
+  type ComputerRecord,
+  type ComputerSettingsChange,
+} from "./computer/config";
 import { DEFAULT_MODELS } from "./llm/model";
 import { DEFAULT_FEATURES } from "./features";
 import { applySettingsMigrations, type StoredSettings } from "./migrations";
+import { withSettingsLock } from "./settings-lock";
 import type { ApiKeys, AppSettings, CustomApiConfig, Settings, StageId } from "@/types";
 
-const SETTINGS_LOCK = "app-settings";
 export const POSTHOG_DISTINCT_ID_KEY = "ph_distinctId";
 
 export const initClient = async () => {
@@ -45,19 +51,18 @@ export const DEFAULT_SETTINGS: Settings = {
 
 const defaultApiKeys: ApiKeys = {};
 
-export const initSettings = async () => {
-  const localStorage = await Browser.storage.local.get(["settings", "apiKeys"]);
-  const updates: Record<string, string> = {};
-  if (!localStorage.settings || localStorage.settings === "undefined") {
-    updates.settings = JSON.stringify(DEFAULT_SETTINGS);
-  }
-  if (!localStorage.apiKeys || localStorage.apiKeys === "undefined") {
-    updates.apiKeys = JSON.stringify(defaultApiKeys);
-  }
-  if (Object.keys(updates).length > 0) {
-    await Browser.storage.local.set(updates);
-  }
-};
+export const initSettings = () =>
+  withSettingsLock(async () => {
+    const localStorage = await Browser.storage.local.get(["settings", "apiKeys"]);
+    const updates: Record<string, string> = {};
+    if (!localStorage.settings || localStorage.settings === "undefined") {
+      updates.settings = JSON.stringify(DEFAULT_SETTINGS);
+    }
+    if (!localStorage.apiKeys || localStorage.apiKeys === "undefined") {
+      updates.apiKeys = JSON.stringify(defaultApiKeys);
+    }
+    if (Object.keys(updates).length > 0) await Browser.storage.local.set(updates);
+  });
 
 const parseStoredJson = <T>(value: unknown): T | undefined => {
   if (typeof value !== "string") return undefined;
@@ -98,7 +103,7 @@ export const getAppSettings = async () =>
   parseAppSettings(await Browser.storage.local.get(["settings", "apiKeys"]));
 
 export const migrateAppSettings = () =>
-  navigator.locks.request(SETTINGS_LOCK, async () => {
+  withSettingsLock(async () => {
     const { settings } = await Browser.storage.local.get("settings");
     const storedSettings = parseStoredJson<StoredSettings>(settings);
     if (!storedSettings) return;
@@ -109,15 +114,26 @@ export const migrateAppSettings = () =>
     }
   });
 
-export const updateAppSettings = async (update: (current: AppSettings) => Partial<AppSettings>) =>
-  navigator.locks.request(SETTINGS_LOCK, async () => {
-    const current = await getAppSettings();
+export const updateAppSettings = (
+  update: (current: AppSettings) => Partial<AppSettings>,
+  computerChange?: ComputerSettingsChange
+) =>
+  withSettingsLock(async () => {
+    const storage = Browser.storage.local;
+    const keys = computerChange ? ["settings", "apiKeys", computerKey] : ["settings", "apiKeys"];
+    const records = await storage.get(keys);
+    const current = parseAppSettings(records);
     const updates = update(current);
-    const entries = Object.entries(updates);
-    if (entries.length > 0) {
-      await Browser.storage.local.set(
-        Object.fromEntries(entries.map(([key, value]) => [key, JSON.stringify(value)]))
-      );
+    const values: Record<string, string | ComputerRecord> = Object.fromEntries(
+      Object.entries(updates).map(([key, value]) => [key, JSON.stringify(value)])
+    );
+    let computer: ComputerRecord | undefined;
+    if (computerChange) {
+      const previous = records[computerKey] as ComputerRecord | undefined;
+      if (!previous) throw new Error("Could not find the saved computer settings.");
+      computer = applyComputerSettings(previous, computerChange);
+      if (computer !== previous) values[computerKey] = computer;
     }
-    return { ...current, ...updates };
+    if (Object.keys(values).length > 0) await storage.set(values);
+    return { app: { ...current, ...updates }, computer };
   });

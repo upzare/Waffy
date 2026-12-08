@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Loader2, Trash2 } from "lucide-react";
 import toast from "react-hot-toast";
+import { NoticeList, useErrorReporting } from "@/components/notices";
 import {
   Dialog,
   DialogClose,
@@ -36,6 +37,7 @@ interface SavedFact {
 }
 
 const MemorySection: React.FC<MemorySectionProps> = ({ settings, setSettings, memoryEnabled }) => {
+  const { errors, reportErrors } = useErrorReporting();
   const [facts, setFacts] = useState<SavedFact[]>([]);
   const [loading, setLoading] = useState(true);
   const [summaryOpen, setSummaryOpen] = useState(false);
@@ -43,6 +45,7 @@ const MemorySection: React.FC<MemorySectionProps> = ({ settings, setSettings, me
   const [summarizing, setSummarizing] = useState(false);
   const [confirmation, setConfirmation] = useState<SavedFact | "reset" | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const [confirmErrorSource, setConfirmErrorSource] = useState<string>();
   const summaryRequest = useRef(0);
   const isReset = confirmation === "reset";
 
@@ -51,6 +54,7 @@ const MemorySection: React.FC<MemorySectionProps> = ({ settings, setSettings, me
     const subscription = observeMemories().subscribe({
       next: (rows) => {
         if (!active) return;
+        reportErrors("memory-load");
         setFacts(
           rows.map((row) => ({
             id: row.id,
@@ -64,14 +68,14 @@ const MemorySection: React.FC<MemorySectionProps> = ({ settings, setSettings, me
         console.error("Failed to load memories", error);
         if (!active) return;
         setLoading(false);
-        toast.error("Couldn't load saved memory");
+        reportErrors("memory-load", ["Couldn't load saved memory."]);
       },
     });
     return () => {
       active = false;
       subscription.unsubscribe();
     };
-  }, []);
+  }, [reportErrors]);
 
   const closeSummary = () => {
     summaryRequest.current += 1;
@@ -81,6 +85,9 @@ const MemorySection: React.FC<MemorySectionProps> = ({ settings, setSettings, me
 
   const handleConfirm = async () => {
     if (!memoryEnabled || !confirmation || confirming) return;
+    const source = isReset ? "memory-reset" : "memory-delete";
+    reportErrors(source);
+    setConfirmErrorSource(undefined);
     setConfirming(true);
     try {
       if (confirmation === "reset") {
@@ -92,7 +99,8 @@ const MemorySection: React.FC<MemorySectionProps> = ({ settings, setSettings, me
       setConfirmation(null);
     } catch (error) {
       console.error(isReset ? "Failed to reset memory" : "Failed to delete memory", error);
-      toast.error(isReset ? "Couldn't reset memory" : "Couldn't delete that fact");
+      setConfirmErrorSource(source);
+      reportErrors(source, [isReset ? "Couldn't reset memory." : "Couldn't delete that fact."]);
     } finally {
       setConfirming(false);
     }
@@ -100,6 +108,7 @@ const MemorySection: React.FC<MemorySectionProps> = ({ settings, setSettings, me
 
   const handleSummarize = async () => {
     if (!memoryEnabled) return;
+    reportErrors("memory-summary");
     const request = ++summaryRequest.current;
     setSummaryOpen(true);
     setSummarizing(true);
@@ -112,7 +121,9 @@ const MemorySection: React.FC<MemorySectionProps> = ({ settings, setSettings, me
       if (request !== summaryRequest.current) return;
       console.error("Failed to summarize memory", error);
       setSummaryOpen(false);
-      toast.error(error instanceof Error ? error.message : "Couldn't summarize memory");
+      reportErrors("memory-summary", [
+        error instanceof Error ? error.message : "Couldn't summarize memory.",
+      ]);
     } finally {
       if (request === summaryRequest.current) setSummarizing(false);
     }
@@ -244,7 +255,10 @@ const MemorySection: React.FC<MemorySectionProps> = ({ settings, setSettings, me
         onOpenChange={(open, details) => {
           if (open) return;
           if (confirming) details.cancel();
-          else setConfirmation(null);
+          else {
+            setConfirmation(null);
+            setConfirmErrorSource(undefined);
+          }
         }}
       >
         {confirmation && (
@@ -262,6 +276,10 @@ const MemorySection: React.FC<MemorySectionProps> = ({ settings, setSettings, me
                 {confirmation.content}
               </blockquote>
             )}
+            <NoticeList
+              notices={errors.filter(({ source }) => source === confirmErrorSource)}
+              label="Memory notices"
+            />
             <DialogFooter>
               <DialogClose
                 className={`${secondaryButton} disabled:cursor-not-allowed disabled:opacity-40`}

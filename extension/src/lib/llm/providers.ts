@@ -2,6 +2,10 @@ import type { ApiKeys, CustomApiConfig, ProviderId } from "@/types";
 
 export type CloudProviderId = Exclude<ProviderId, "browser-ai" | "custom">;
 
+export function isCloudProvider(provider: ProviderId): provider is CloudProviderId {
+  return provider !== "browser-ai" && provider !== "custom";
+}
+
 export interface ProviderMeta {
   id: CloudProviderId;
   label: string;
@@ -116,7 +120,8 @@ export function getProviderMeta(
 }
 
 export function hasApiKey(apiKeys: ApiKeys, provider: CloudProviderId): boolean {
-  return Boolean(apiKeys[provider]?.trim());
+  const key = apiKeys[provider];
+  return typeof key === "string" && key.trim().length > 0;
 }
 
 export function isCustomApiReady(customApi: CustomApiConfig | undefined): boolean {

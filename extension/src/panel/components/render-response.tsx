@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Streamdown } from "streamdown";
+import { defaultRehypePlugins, Streamdown } from "streamdown";
 import { code } from "@streamdown/code";
+import { ViewCommandsButton } from "./commands-container";
 import { DropdownSteps } from "../components/dropdown-steps";
 import {
   ChevronDown,
@@ -11,10 +12,17 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+import {
+  computerCommandsPage,
+  computerConsolePage,
+  computerDisplayPage,
+  computerPreviewPage,
+} from "@/lib/computer/protocol";
 import type { Message } from "@/types";
 
 interface RenderResponseProps {
   content?: Message["content"]["text"];
+  computerCommandsUrl?: string;
   taskStatus?: string;
   aborted?: boolean;
   isInitial?: boolean;
@@ -31,7 +39,41 @@ type StatusInfo = {
 
 const ACTIVITY_SCROLL_MS = 250;
 
+type RehypeNode = {
+  tagName?: string;
+  properties?: { href?: unknown };
+  children?: (RehypeNode | null | undefined)[];
+};
+
+const computerPages = new Set<string>([
+  computerCommandsPage,
+  computerConsolePage,
+  computerDisplayPage,
+  computerPreviewPage,
+]);
+
+function rehypeComputerLinks() {
+  const extensionRoot = chrome.runtime.getURL("/");
+
+  return function normalize(node: RehypeNode | null | undefined) {
+    if (node?.tagName === "a" && typeof node.properties?.href === "string") {
+      const href = node.properties.href;
+      const url = href.startsWith(extensionRoot) ? URL.parse(href) : null;
+      if (url && computerPages.has(url.pathname)) {
+        node.properties.href = url.pathname + url.search + url.hash;
+      }
+    }
+    node?.children?.forEach(normalize);
+  };
+}
+
 const streamdownPlugins = { code };
+const streamdownRehypePlugins = [
+  defaultRehypePlugins.raw,
+  rehypeComputerLinks,
+  defaultRehypePlugins.sanitize,
+  defaultRehypePlugins.harden,
+];
 const streamdownControls = {
   code: { copy: true, download: false },
   table: false,
@@ -59,6 +101,7 @@ const MarkdownContent = ({
   <Streamdown
     className="wrap-break-word w-full leading-[1.75] text-text-primary"
     plugins={streamdownPlugins}
+    rehypePlugins={streamdownRehypePlugins}
     mode={isAnimating ? "streaming" : "static"}
     isAnimating={isAnimating}
     animated={{ animation: "blurIn", stagger: 0, sep: "char" }}
@@ -103,21 +146,18 @@ const StatusPanel = ({
         </div>
         <ChevronDown
           size={16}
-          className={`text-white transition-transform duration-300 ease-in-out ${
-            expanded ? "rotate-180" : "rotate-0"
-          }`}
+          className={`text-white transition-transform duration-300 ease-in-out ${expanded ? "rotate-180" : "rotate-0"
+            }`}
         />
       </button>
       <div
-        className={`grid transition-[grid-template-rows] duration-300 ease-in-out ${
-          expanded ? "grid-rows-[1fr]" : "grid-rows-[0fr]"
-        }`}
+        className={`grid transition-[grid-template-rows] duration-300 ease-in-out ${expanded ? "grid-rows-[1fr]" : "grid-rows-[0fr]"
+          }`}
       >
         <div className="min-h-0 overflow-hidden" aria-hidden={!expanded}>
           <div
-            className={`transition-opacity duration-300 ease-in-out ${
-              expanded ? "opacity-100" : "opacity-0"
-            }`}
+            className={`transition-opacity duration-300 ease-in-out ${expanded ? "opacity-100" : "opacity-0"
+              }`}
           >
             {children}
           </div>
@@ -179,9 +219,8 @@ const ToolActivityLabel = ({
     <div className="tool-activity-slot relative h-5 min-w-0 flex-1 overflow-hidden">
       <span
         key={displayed}
-        className={`tool-activity-shimmer absolute inset-y-0 left-0 flex items-center text-xs whitespace-nowrap ${
-          phase === "enter" ? "tool-activity-enter" : phase === "exit" ? "tool-activity-exit" : ""
-        }`}
+        className={`tool-activity-shimmer absolute inset-y-0 left-0 flex items-center text-xs whitespace-nowrap ${phase === "enter" ? "tool-activity-enter" : phase === "exit" ? "tool-activity-exit" : ""
+          }`}
       >
         {displayed}
       </span>
@@ -191,6 +230,7 @@ const ToolActivityLabel = ({
 
 const RenderResponse = ({
   content,
+  computerCommandsUrl,
   taskStatus = "",
   aborted = false,
   isInitial = false,
@@ -200,9 +240,8 @@ const RenderResponse = ({
 }: RenderResponseProps) => {
   const [isExecutingExpanded, setIsExecutingExpanded] = useState(false);
   const [activityPresent, setActivityPresent] = useState(false);
-  const outcome = aborted
-    ? { icon: CirclePause, label: "Task Interrupted" }
-    : getTaskOutcome(taskStatus);
+  const executing = isExecuting && !aborted;
+  const outcome = aborted ? { icon: CirclePause, label: "Actions" } : getTaskOutcome(taskStatus);
 
   return (
     <div className="w-full">
@@ -212,9 +251,9 @@ const RenderResponse = ({
         <StatusPanel
           expanded={isExecutingExpanded}
           onToggle={() => setIsExecutingExpanded((open) => !open)}
-          status={getExecutionStatus(isExecuting && !aborted, outcome)}
+          status={getExecutionStatus(executing, outcome)}
         >
-          <DropdownSteps steps={content?.execution || []} isExecuting={isExecuting} />
+          <DropdownSteps steps={content?.execution || []} isExecuting={executing} />
         </StatusPanel>
       )}
 
@@ -222,12 +261,16 @@ const RenderResponse = ({
         <MarkdownContent isAnimating={isOutput}>{content?.output}</MarkdownContent>
       )}
 
-      {(isInitial || isOutput || toolActivityText || activityPresent) && (
+      {!aborted && (isInitial || isOutput || toolActivityText || activityPresent) && (
         <div className="flex items-center gap-2 mt-1">
           <StreamingLoader />
           <ToolActivityLabel text={toolActivityText} onPresenceChange={setActivityPresent} />
         </div>
       )}
+
+      {computerCommandsUrl && <ViewCommandsButton url={computerCommandsUrl} />}
+
+      {aborted && <p className="mt-3 text-xs text-text-muted">Task Interrupted</p>}
     </div>
   );
 };

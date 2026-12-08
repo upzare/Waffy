@@ -1,7 +1,17 @@
 import React, { useEffect, useState } from "react";
 import ReactDOM from "react-dom/client";
 import { Toaster } from "react-hot-toast";
-import { Brain, Cpu, Info, Key, LifeBuoy, Server, Settings as SettingsIcon, Sparkles } from "lucide-react";
+import {
+  Brain,
+  Cpu,
+  Info,
+  Key,
+  LifeBuoy,
+  Monitor,
+  Server,
+  Settings as SettingsIcon,
+  Sparkles,
+} from "lucide-react";
 import "@fontsource/space-grotesk/latin-400.css";
 import "@fontsource/space-grotesk/latin-500.css";
 import "@fontsource/space-grotesk/latin-600.css";
@@ -18,12 +28,15 @@ import CustomApiSection from "./components/custom-api";
 import McpServersSection from "./components/mcp-servers";
 import SkillsSection from "./components/skills";
 import ModelsSection from "./components/models";
+import ComputerSection from "./components/computer";
 import SupportSection from "./components/support";
 import AboutSection from "./components/about";
 import { panelSubtitle, primaryButton, secondaryButton, thinScroll } from "./styles";
 import { useSettingsDraft } from "./use-settings-draft";
 import { LOGO_URL } from "@/config";
 import { initAnalytics } from "@/lib/posthog";
+import { ErrorReportingProvider, NoticeList, useErrorReporting } from "@/components/notices";
+import { useAppNotices } from "@/lib/use-app-notices";
 
 const SECTIONS = [
   {
@@ -33,10 +46,16 @@ const SECTIONS = [
     icon: SettingsIcon,
   },
   {
-    id: "memory",
-    label: "Memory",
-    description: "Turn personalized memory on or off, and review what has been saved.",
-    icon: Brain,
+    id: "computer",
+    label: "Computer",
+    description: "Configure the computer used by Waffy.",
+    icon: Monitor,
+  },
+  {
+    id: "mcp-servers",
+    label: "MCP Servers",
+    description: "Connect third-party MCP servers to use their tools in Waffy.",
+    icon: Server,
   },
   {
     id: "skills",
@@ -45,10 +64,10 @@ const SECTIONS = [
     icon: Sparkles,
   },
   {
-    id: "mcp-servers",
-    label: "MCP Servers",
-    description: "Connect third-party MCP servers to use their tools in Waffy.",
-    icon: Server,
+    id: "memory",
+    label: "Memory",
+    description: "Turn personalized memory on or off, and review what has been saved.",
+    icon: Brain,
   },
   {
     id: "api-keys",
@@ -143,14 +162,35 @@ const SettingsSidebar: React.FC<SettingsSidebarProps> = ({ activeSection, onSele
 
 const Settings = () => {
   const [activeSection, setActiveSection] = useState<SectionId>(getHashSection);
+  const [computerVisited, setComputerVisited] = useState(() => activeSection === "computer");
   const activeSectionMeta = SECTIONS.find((section) => section.id === activeSection) ?? SECTIONS[0];
+  const { errors } = useErrorReporting();
   const form = useSettingsDraft();
   const { draft, hasChanges, saving, setSettings, setApiKeys } = form;
   const showApplyBar = hasChanges || saving;
+  const { notices, computer, browserAIStatus, setBrowserAIStatus } = useAppNotices(
+    form.saved,
+    { record: form.computerRecord, error: form.computerError },
+    {
+      models: { label: "Configure models", href: "#models" },
+      computer:
+        activeSection === "computer" ? undefined : { label: "Computer settings", href: "#computer" },
+    }
+  );
 
   useEffect(() => {
     void initAnalytics();
   }, []);
+
+  useEffect(() => {
+    const selectHash = () => setActiveSection(getHashSection());
+    window.addEventListener("hashchange", selectHash);
+    return () => window.removeEventListener("hashchange", selectHash);
+  }, []);
+
+  useEffect(() => {
+    if (activeSection === "computer") setComputerVisited(true);
+  }, [activeSection]);
 
   useEffect(() => {
     if (!hasChanges) return;
@@ -171,11 +211,14 @@ const Settings = () => {
   const renderSection = () => {
     if (activeSection === "support") return <SupportSection />;
     if (activeSection === "about") return <AboutSection />;
+    if (activeSection === "computer") return null;
     if (!draft) {
       return (
-        <p role="status" className={panelSubtitle}>
-          {form.loadError || "Loading settings…"}
-        </p>
+        !form.loadError && (
+          <p role="status" className={panelSubtitle}>
+            Loading settings…
+          </p>
+        )
       );
     }
     const { settings, apiKeys } = draft;
@@ -212,7 +255,15 @@ const Settings = () => {
       case "api-keys":
         return <ApiKeysSection apiKeys={apiKeys} setApiKeys={setApiKeys} />;
       case "models":
-        return <ModelsSection settings={settings} setSettings={setSettings} apiKeys={apiKeys} />;
+        return (
+          <ModelsSection
+            settings={settings}
+            setSettings={setSettings}
+            apiKeys={apiKeys}
+            browserAIStatus={browserAIStatus ?? "unavailable"}
+            setBrowserAIStatus={setBrowserAIStatus}
+          />
+        );
       case "custom-api":
         return (
           <CustomApiSection
@@ -245,7 +296,27 @@ const Settings = () => {
         <main
           className={`flex min-h-0 flex-1 flex-col items-center overflow-x-hidden overflow-y-auto px-5 pt-6 md:px-10 md:pt-7 ${showApplyBar ? "pb-32 sm:pb-24" : "pb-6 md:pb-8"} ${thinScroll}`}
         >
-          <div className="mx-auto w-full min-w-0 max-w-4xl animate-fade-in">{renderSection()}</div>
+          <div className="mx-auto w-full min-w-0 max-w-4xl animate-fade-in">
+            <NoticeList
+              notices={[...form.errors, ...errors, ...notices]}
+              label="Settings notices"
+              className="mb-4"
+            />
+            {renderSection()}
+            {(computerVisited || activeSection === "computer") && (
+              <div hidden={activeSection !== "computer"}>
+                <ComputerSection
+                  settings={form.computerSettings}
+                  savedSettings={form.computerRecord?.settings}
+                  loadError={form.computerError || form.loadError}
+                  change={form.changeComputer}
+                  saving={saving}
+                  connection={computer.connection}
+                  state={computer.state}
+                />
+              </div>
+            )}
+          </div>
         </main>
 
         {showApplyBar && (
@@ -285,6 +356,8 @@ const Settings = () => {
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    <Settings />
+    <ErrorReportingProvider>
+      <Settings />
+    </ErrorReportingProvider>
   </React.StrictMode>
 );

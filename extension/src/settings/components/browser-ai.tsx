@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import {
   ensureBrowserAIModelReady,
   getBrowserAIModelLabel,
@@ -6,7 +6,9 @@ import {
   type BrowserAIStatus,
 } from "@/lib/llm/browser-ai";
 import { secondaryButton } from "../styles";
-import { BROWSER_AI_PROVIDER } from "../providers";
+import { BROWSER_AI_PROVIDER } from "@/lib/llm/providers";
+import { errorMessage } from "@/lib/errors";
+import { useErrorReporting } from "@/components/notices";
 
 interface BrowserAISectionProps {
   status: BrowserAIStatus;
@@ -34,23 +36,13 @@ function getStatusBadgeClass(status: BrowserAIStatus): string {
 }
 
 const BrowserAISection: React.FC<BrowserAISectionProps> = ({ status, setStatus }) => {
+  const { reportErrors } = useErrorReporting();
   const [downloadProgress, setDownloadProgress] = useState(0);
   const [isDownloading, setIsDownloading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let mounted = true;
-    void getBrowserAIStatus().then((next) => {
-      if (mounted) setStatus(next);
-    });
-    return () => {
-      mounted = false;
-    };
-  }, [setStatus]);
-
   const handleDownload = async () => {
     setIsDownloading(true);
-    setError(null);
+    reportErrors("browser-ai-download");
+    reportErrors("browser-ai-status");
     setDownloadProgress(0);
 
     try {
@@ -59,12 +51,17 @@ const BrowserAISection: React.FC<BrowserAISectionProps> = ({ status, setStatus }
         setStatus("downloading");
       });
     } catch (downloadError) {
-      const message =
-        downloadError instanceof Error ? downloadError.message : "Failed to download Browser AI.";
-      setError(message);
+      reportErrors("browser-ai-download", [
+        errorMessage(downloadError, "Failed to download Browser AI."),
+      ]);
     }
     await getBrowserAIStatus()
       .then(setStatus)
+      .catch((error) =>
+        reportErrors("browser-ai-status", [
+          errorMessage(error, "Could not check Browser AI status."),
+        ])
+      )
       .finally(() => setIsDownloading(false));
   };
 
@@ -112,8 +109,6 @@ const BrowserAISection: React.FC<BrowserAISectionProps> = ({ status, setStatus }
             The local model is ready. Use it as much as you want, it's free.
           </p>
         )}
-
-        {error && <p className="text-xs leading-snug text-[#f87171]">{error}</p>}
 
         {(status === "downloadable" || status === "downloading") && (
           <button

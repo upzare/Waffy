@@ -1,3 +1,5 @@
+import type { ComputerCommandLog } from "@/lib/computer/command-log";
+
 export interface Conversation {
   id: string;
   title: string;
@@ -22,7 +24,7 @@ export interface PinnedPromptProps {
   onClick?: () => void;
 }
 
-export type StreamingState = "response" | "execution" | "output";
+export type StreamingState = "response" | "execution" | "output" | "interrupted";
 
 export interface ChatContainerProps {
   hidden: boolean;
@@ -33,18 +35,18 @@ export interface ChatContainerProps {
   isGenerating: boolean;
   statusText: string;
   toolActivityText: string | null;
-  errorText: string;
-  setErrorText: (error: string) => void;
   onRetryMessage: (assistantMessageId: string) => Promise<void>;
   onRevertMessage: (userMessageId: string) => Promise<void>;
 }
 
 export interface InputContainerProps {
+  canSend: boolean;
   isGenerating: boolean;
   textareaRef: React.RefObject<HTMLTextAreaElement | null>;
-  fileInputRef: React.RefObject<HTMLInputElement>;
+  fileInputRef: React.RefObject<HTMLInputElement | null>;
   message: string;
   files: File[];
+  acceptedFileTypes: readonly string[];
   inputResetKey: number;
   features: FeatureFlags;
   skills: SkillSummary[];
@@ -62,7 +64,7 @@ export interface HistorySidebarProps {
   locked?: boolean;
 }
 
-export type MessageMode = "base" | "search" | "research" | "automate";
+export type MessageMode = "base" | "search" | "research" | "automate" | "computer";
 
 export interface PageSource {
   mention: string;
@@ -96,6 +98,7 @@ export interface Message {
       prompt?: string;
       response?: string;
       execution?: string[];
+      reasoning?: string[];
       output?: string;
     };
     pageSources?: string;
@@ -105,6 +108,7 @@ export interface Message {
     files?: FileFormat[];
     task?: string;
     taskStatus?: string;
+    computer?: ComputerCommandLog[];
   };
   mode?: MessageMode;
   aborted?: boolean;
@@ -155,11 +159,15 @@ export type FeatureFlags = Pick<
 export type ProviderId =
   "openai" | "anthropic" | "google" | "xai" | "groq" | "openrouter" | "browser-ai" | "custom";
 
-export type StageId = "base" | "search" | "research" | "t1" | "t2" | "t3" | "step";
+export type StageId = "base" | "search" | "research" | "computer" | "t1" | "t2" | "t3" | "step";
+
+export type ReasoningEffort =
+  "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "default";
 
 export interface ModelConfig {
   provider: ProviderId;
   model: string;
+  reasoning?: ReasoningEffort | "enabled" | number;
 }
 
 export interface ApiKeys {

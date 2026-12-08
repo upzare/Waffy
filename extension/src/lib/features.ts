@@ -25,6 +25,7 @@ export const MODE_LABELS: Partial<Record<MessageMode, string>> = {
   search: "Search",
   research: "Research",
   automate: "Automation",
+  computer: "Computer",
 };
 
 export const getFeatureFlags = (settings: Settings): FeatureFlags => ({

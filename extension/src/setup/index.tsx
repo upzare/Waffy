@@ -17,20 +17,36 @@ import {
   getBrowserAIStatus,
   type BrowserAIStatus,
 } from "@/lib/llm/browser-ai";
-import { DEFAULT_MODELS, PROVIDER_MODELS } from "@/lib/llm/model";
+import { DEFAULT_MODELS } from "@/lib/llm/model";
+import { getCatalogModels, type CatalogModel, type CatalogState } from "@/lib/llm/model-catalog";
+import { useModelCatalog } from "@/lib/llm/use-model-catalog";
 import {
   BROWSER_AI_PROVIDER,
   CUSTOM_PROVIDER,
   PROVIDERS,
   getProviderMeta,
-  type CloudProviderId,
-} from "@/settings/providers";
+  isCloudProvider,
+} from "@/lib/llm/providers";
 import { Switch } from "@/components/ui/switch";
+import { connectComputer } from "@/lib/computer/connection";
+import {
+  stageComputerChange,
+  validateComputer,
+  type ComputerLimits,
+  type ComputerSettings,
+  type ComputerSettingsChange,
+} from "@/lib/computer/config";
+import { useComputerLimits, useComputerRecord } from "@/lib/computer/hooks";
+import { computerSettingsUrl } from "@/lib/computer/protocol";
+import { errorMessage } from "@/lib/errors";
+import { ComputeFields, ComputerCard, NetworkFields } from "@/settings/components/computer-fields";
 import type { ApiKeys, ModelConfig, ProviderId, Settings, StageId } from "@/types";
 import FeatureStory from "./feature-story";
 import { initAnalytics } from "@/lib/posthog";
 
-const STEPS = ["Welcome", "Provider", "Connect", "Model", "Finish"] as const;
+const STEPS = ["Welcome", "Provider", "Connect", "Model", "Computer", "Finish"] as const;
+const computerStep = STEPS.indexOf("Computer");
+const finishStep = STEPS.indexOf("Finish");
 
 const BROWSER_AI_STATUS_LABELS: Record<BrowserAIStatus, string> = {
   unsupported: "Unsupported",
@@ -111,10 +127,6 @@ function assignStages(provider: ProviderId, model: string): Record<StageId, Mode
   >;
 }
 
-function isCloudProvider(provider: ProviderId): provider is CloudProviderId {
-  return provider !== "browser-ai" && provider !== "custom";
-}
-
 const Onboarding = () => {
   const [step, setStep] = useState(0);
   const [done, setDone] = useState(false);
@@ -125,7 +137,14 @@ const Onboarding = () => {
   const [customModel, setCustomModel] = useState("");
   const [customKey, setCustomKey] = useState("");
   const [customKeyVisible, setCustomKeyVisible] = useState(false);
-  const [model, setModel] = useState("");
+  const [modelOverride, setModelOverride] = useState<string>();
+  const { catalog, status: catalogStatus } = useModelCatalog(
+    provider !== null && isCloudProvider(provider)
+  );
+  const models = provider ? getCatalogModels(catalog, provider) : [];
+  let model = modelOverride ?? models[0]?.id ?? "";
+  if (provider === "custom") model = customModel;
+  if (provider === "browser-ai") model = "default";
   const [featureSearch, setFeatureSearch] = useState(DEFAULT_FEATURES.featureSearch);
   const [featureResearch, setFeatureResearch] = useState(DEFAULT_FEATURES.featureResearch);
   const [featureAutomation, setFeatureAutomation] = useState(DEFAULT_FEATURES.featureAutomation);
@@ -137,6 +156,20 @@ const Onboarding = () => {
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [launchError, setLaunchError] = useState("");
+  const { record, error: computerError } = useComputerRecord();
+  const { limits, error: limitsError } = useComputerLimits();
+  const [computerChange, setComputerChange] = useState<ComputerSettingsChange>();
+  const computer = computerChange?.draft ?? record?.settings;
+
+  function changeComputer<K extends "compute" | "network">(
+    key: K,
+    patch: Partial<ComputerSettings[K]>
+  ) {
+    if (!record || saving) return;
+    setComputerChange((current) => stageComputerChange(record.settings, current, key, patch));
+    setSaveError(null);
+  }
 
   useEffect(() => {
     void initAnalytics();
@@ -158,12 +191,12 @@ const Onboarding = () => {
   }, [provider]);
 
   const chooseProvider = (id: ProviderId) => {
-    if (provider !== id) setApiKey("");
+    if (provider !== id) {
+      setApiKey("");
+      setModelOverride(undefined);
+    }
     setProvider(id);
     setKeyVisible(false);
-    if (id !== "browser-ai" && id !== "custom") {
-      setModel(PROVIDER_MODELS[id][0] ?? "");
-    }
   };
 
   const refreshBrowserStatus = async () => {
@@ -221,47 +254,56 @@ const Onboarding = () => {
       if (provider === "custom") return customBaseUrl.trim().length > 0;
       return apiKey.trim().length > 0;
     }
-    if (step === 3) {
-      if (provider === "browser-ai") return true;
-      if (provider === "custom") return customModel.trim().length > 0;
-      return model.trim().length > 0;
-    }
-    return true;
+    if (step === 3) return model.trim().length > 0;
+    return Boolean(computer && limits && record);
   })();
 
   const finish = async () => {
-    if (!provider || saving) return;
+    if (!provider || !computer || !limits || !record || saving) return;
     setSaving(true);
     setSaveError(null);
     try {
-      const modelId =
-        provider === "browser-ai" ? "default" : provider === "custom" ? customModel.trim() : model;
-      await updateAppSettings(({ settings, apiKeys }) => {
-        const nextSettings: Settings = {
-          ...settings,
-          featureSearch,
-          featureResearch,
-          featureAutomation,
-          featureMemory,
-          analytics,
-          models: assignStages(provider, modelId),
-          customApi:
-            provider === "custom"
-              ? { baseUrl: customBaseUrl.trim(), model: customModel.trim() }
-              : settings.customApi,
-        };
-        const nextKeys: ApiKeys = { ...apiKeys };
-        if (provider === "custom") {
-          const key = customKey.trim();
-          if (key) nextKeys.custom = key;
-        } else if (isCloudProvider(provider)) {
-          nextKeys[provider] = apiKey.trim();
+      const specification = validateComputer(computer, limits);
+      const modelId = model.trim();
+      await updateAppSettings(
+        ({ settings, apiKeys }) => {
+          const nextSettings: Settings = {
+            ...settings,
+            featureSearch,
+            featureResearch,
+            featureAutomation,
+            featureMemory,
+            analytics,
+            models: assignStages(provider, modelId),
+            customApi:
+              provider === "custom"
+                ? { baseUrl: customBaseUrl.trim(), model: modelId }
+                : settings.customApi,
+          };
+          const nextKeys: ApiKeys = { ...apiKeys };
+          if (provider === "custom") {
+            const key = customKey.trim();
+            if (key) nextKeys.custom = key;
+          } else if (isCloudProvider(provider)) {
+            nextKeys[provider] = apiKey.trim();
+          }
+          return { settings: nextSettings, apiKeys: nextKeys };
+        },
+        { original: computerChange?.original ?? record.settings, draft: specification }
+      );
+      try {
+        const connection = await connectComputer(() => {});
+        try {
+          await connection.request({ type: "power", action: "start" });
+        } finally {
+          connection.close();
         }
-        return { settings: nextSettings, apiKeys: nextKeys };
-      });
+      } catch (error) {
+        setLaunchError(errorMessage(error, "The computer could not start."));
+      }
       setDone(true);
     } catch (error) {
-      setSaveError(error instanceof Error ? error.message : "Could not save setup.");
+      setSaveError(errorMessage(error, "Could not save setup."));
     } finally {
       setSaving(false);
     }
@@ -269,7 +311,16 @@ const Onboarding = () => {
 
   const goNext = () => {
     if (!canContinue) return;
-    if (step === STEPS.length - 1) {
+    if (step === computerStep && computer && limits) {
+      try {
+        validateComputer(computer, limits);
+        setSaveError(null);
+      } catch (error) {
+        setSaveError(errorMessage(error, "Could not validate the computer settings."));
+        return;
+      }
+    }
+    if (step === finishStep) {
       void finish();
       return;
     }
@@ -295,7 +346,7 @@ const Onboarding = () => {
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-5 py-8 sm:px-8 lg:px-12 lg:py-12">
             <div className="flex min-h-full flex-1 flex-col">
               {done ? (
-                <DoneStep />
+                <DoneStep launchError={launchError} />
               ) : (
                 <>
                   <div className="mb-8 flex gap-1.5" aria-hidden="true">
@@ -341,15 +392,24 @@ const Onboarding = () => {
                     <ModelStep
                       provider={provider}
                       model={model}
-                      onModel={setModel}
-                      customModel={customModel}
-                      onCustomModel={setCustomModel}
+                      models={models}
+                      catalogStatus={catalogStatus}
+                      onModel={provider === "custom" ? setCustomModel : setModelOverride}
                     />
                   ) : null}
-                  {step === 4 && provider ? (
+                  {step === computerStep && provider ? (
+                    <ComputerStep
+                      computer={computer}
+                      limits={limits}
+                      computerError={computerError}
+                      limitsError={limitsError}
+                      changeComputer={changeComputer}
+                    />
+                  ) : null}
+                  {step === finishStep && provider ? (
                     <FinishStep
                       provider={provider}
-                      model={provider === "custom" ? customModel : model}
+                      model={model}
                       flags={flags}
                       onFlag={setFlag}
                     />
@@ -362,14 +422,26 @@ const Onboarding = () => {
           {!done ? (
             <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-white/10 bg-[#070807] px-5 py-4 sm:px-8 lg:px-12">
               {step > 0 ? (
-                <button type="button" className={pillSecondary} onClick={() => setStep(step - 1)}>
+                <button
+                  type="button"
+                  className={pillSecondary}
+                  disabled={saving}
+                  onClick={() => {
+                    setSaveError(null);
+                    setStep((current) => current - 1);
+                  }}
+                >
                   Back
                 </button>
               ) : (
                 <span />
               )}
               <div className="flex flex-col items-end gap-2">
-                {saveError ? <p className="text-xs text-[#ff5c5c]">{saveError}</p> : null}
+                {saveError && (
+                  <p role="alert" className="text-xs text-[#ff5c5c]">
+                    {saveError}
+                  </p>
+                )}
                 <button
                   type="button"
                   className={pillPrimary}
@@ -380,7 +452,7 @@ const Onboarding = () => {
                     ? "Saving…"
                     : step === 0
                       ? "Set up your model"
-                      : step === 4
+                      : step === finishStep
                         ? "Finish setup"
                         : "Continue"}
                 </button>
@@ -747,15 +819,15 @@ const BrowserAiConnect = ({
 const ModelStep = ({
   provider,
   model,
+  models,
+  catalogStatus,
   onModel,
-  customModel,
-  onCustomModel,
 }: {
   provider: ProviderId;
   model: string;
+  models: CatalogModel[];
+  catalogStatus: CatalogState["status"];
   onModel: (value: string) => void;
-  customModel: string;
-  onCustomModel: (value: string) => void;
 }) => {
   if (provider === "browser-ai") {
     return (
@@ -769,61 +841,119 @@ const ModelStep = ({
     );
   }
 
-  if (provider === "custom") {
-    return (
-      <div>
-        <StepHeading
-          eyebrow="04 · Model"
-          title="Name the model."
-          body="This is the model id your server expects, such as llama3.1."
-        />
-        <label className="mt-8 flex flex-col gap-2">
-          <span className="text-sm font-medium text-white/70">Model ID</span>
-          <input
-            className={`${fieldClass} font-mono`}
-            type="text"
-            placeholder="llama3.1"
-            value={customModel}
-            onChange={(event) => onCustomModel(event.target.value)}
-            autoComplete="off"
-            spellCheck={false}
-          />
-        </label>
-      </div>
-    );
-  }
-
-  const models = PROVIDER_MODELS[provider];
+  const custom = provider === "custom";
+  const showCatalogStatus = !custom && (catalogStatus === "loading" || catalogStatus === "unavailable");
   return (
     <div>
       <StepHeading
         eyebrow="04 · Model"
-        title="Pick the model."
-        body="Waffy will use this model for all stages. You can change it later in settings."
+        title={custom ? "Name the model." : "Pick the model."}
+        body={
+          custom
+            ? "This is the model ID your server expects, such as llama3.1."
+            : "Waffy will use this model for all stages. You can change it later in settings."
+        }
       />
-      <div
-        className="mt-8 flex max-h-[min(24rem,52vh)] flex-col gap-2 overflow-y-auto pr-1"
-        role="listbox"
-        aria-label="Model"
-      >
-        {models.map((id) => {
-          const selected = model === id;
-          return (
-            <button
-              key={id}
-              type="button"
-              role="option"
-              aria-selected={selected}
-              onClick={() => onModel(id)}
-              className={`rounded-xl border px-4 py-3 text-left font-mono text-sm transition-colors ${selected
-                ? "border-[#00ff00] bg-[#00ff00]/15 text-white"
-                : "border-white/10 bg-white/4 text-white/70 hover:border-white/25 hover:text-white"
-                }`}
-            >
-              {id}
-            </button>
-          );
-        })}
+      {models.length > 0 && (
+        <label className="mt-8 flex flex-col gap-2">
+          <span className="text-sm font-medium text-white/70">Model</span>
+          <select
+            className={`${fieldClass} font-mono`}
+            value={models.some(({ id }) => id === model) ? model : ""}
+            onChange={(event) => onModel(event.target.value)}
+          >
+            <option value="" disabled>
+              Select a model
+            </option>
+            {models.map(({ id, name }) => (
+              <option key={id} value={id}>
+                {name === id ? id : `${name} (${id})`}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {showCatalogStatus && (
+        <p className="mt-6 text-sm text-white/60" role="status">
+          {catalogStatus === "loading"
+            ? "Loading the model catalog…"
+            : "The model catalog is unavailable."}
+        </p>
+      )}
+      <label className={`${custom ? "mt-8" : "mt-4"} flex flex-col gap-2`}>
+        <span className="text-sm font-medium text-white/70">Model ID</span>
+        <input
+          className={`${fieldClass} font-mono`}
+          type="text"
+          placeholder={custom ? "llama3.1" : undefined}
+          value={model}
+          onChange={(event) => onModel(event.target.value)}
+          autoComplete="off"
+          spellCheck={false}
+        />
+      </label>
+    </div>
+  );
+};
+
+const ComputerStep = ({
+  computer,
+  limits,
+  computerError,
+  limitsError,
+  changeComputer,
+}: {
+  computer?: ComputerSettings;
+  limits?: ComputerLimits;
+  computerError: string;
+  limitsError: string;
+  changeComputer: <K extends "compute" | "network">(
+    key: K,
+    patch: Partial<ComputerSettings[K]>
+  ) => void;
+}) => {
+  return (
+    <div>
+      <StepHeading
+        eyebrow="05 · Computer"
+        title="Configure Waffy’s computer"
+        body="Choose the resources and network for the Linux computer used by /computer."
+      />
+      <div className="mt-8">
+        {computer ? (
+          <>
+            <ComputerCard title="Compute">
+              <ComputeFields
+                value={computer.compute}
+                limits={limits}
+                advanced={false}
+                change={(patch) => changeComputer("compute", patch)}
+              />
+            </ComputerCard>
+            <ComputerCard title="Connectivity">
+              <NetworkFields
+                value={computer.network}
+                change={(patch) => changeComputer("network", patch)}
+              />
+            </ComputerCard>
+          </>
+        ) : (
+          !computerError && (
+            <p role="status" className="text-sm text-white/55">
+              Loading computer settings…
+            </p>
+          )
+        )}
+        {computerError && (
+          <p role="alert" className="text-sm text-red">
+            {computerError}
+          </p>
+        )}
+        {limitsError && (
+          <p role="alert" className="text-sm text-red">
+            {limitsError}
+          </p>
+        )}
       </div>
     </div>
   );
@@ -846,7 +976,7 @@ const FinishStep = ({
   return (
     <div>
       <StepHeading
-        eyebrow="05 · Finish"
+        eyebrow="06 · Finish"
         title="Turn on what you need."
         body="Pick the features you want Waffy to use. You can change them anytime in settings."
       />
@@ -894,7 +1024,7 @@ const Shortcut = ({ keys }: { keys: string[] }) => (
   </span>
 );
 
-const DoneStep = () => (
+const DoneStep = ({ launchError }: { launchError: string }) => (
   <div className="flex flex-1 flex-col justify-center">
     <p className="font-mono text-[11px] font-medium uppercase tracking-[0.3em] text-[#00ff00]">
       You’re set
@@ -914,6 +1044,12 @@ const DoneStep = () => (
       </li>
       <li>You can change models anytime in settings.</li>
     </ul>
+    {launchError && (
+      <div className="mt-5 grid gap-2">
+        <p role="alert" className="text-sm text-red">{launchError}</p>
+        <a href={computerSettingsUrl} className="text-sm text-[#00ff00] underline">Computer Settings</a>
+      </div>
+    )}
     <div className="mt-8 flex flex-wrap gap-3">
       <button type="button" className={pillSecondary} onClick={() => window.close()}>
         Close

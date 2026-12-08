@@ -1,9 +1,18 @@
 import { useEffect, useRef, useState, type SetStateAction } from "react";
 import toast from "react-hot-toast";
-import Browser from "webextension-polyfill";
+import { useErrorReporting } from "@/components/notices";
 import { DEFAULT_SETTINGS, parseAppSettings, updateAppSettings } from "@/lib/client";
+import {
+  computerKey,
+  computerLimits,
+  loadComputer,
+  stageComputerChange,
+  validateComputer,
+  type ComputerRecord,
+  type ComputerSettings,
+  type ComputerSettingsChange,
+} from "@/lib/computer/config";
 import { errorMessage } from "@/lib/errors";
-import { ACTIONS } from "@/lib/helper";
 import {
   applyMcpServerChange,
   isMcpServerKey,
@@ -27,6 +36,8 @@ import type { ApiKeys, AppSettings, Settings, StoredSkill } from "@/types";
 interface SettingsDraft {
   saved: AppSettings;
   draft: AppSettings;
+  computer?: ComputerRecord;
+  computerChange?: ComputerSettingsChange;
   servers: Map<string, McpServerConfig>;
   pendingServers: Map<string, McpServerChange>;
   skills?: Map<string, StoredSkill>;
@@ -119,8 +130,10 @@ function rebaseServerChange(change: McpServerChange, saved?: McpServerConfig): M
 }
 
 export function useSettingsDraft() {
+  const { reportErrors } = useErrorReporting();
   const [state, setState] = useState<SettingsDraft | null>(null);
   const [loadError, setLoadError] = useState("");
+  const [computerError, setComputerError] = useState("");
   const [skillLoadError, setSkillLoadError] = useState("");
   const [saving, setSaving] = useState(false);
   const savePending = useRef(false);
@@ -136,10 +149,21 @@ export function useSettingsDraft() {
       const request = revision;
       void storage
         .get(null)
-        .then((records) => {
+        .then(async (records) => {
           if (request !== revision || savePending.current) return;
           const saved = parseAppSettings(records);
           const servers = parseMcpServerConfigs(records);
+          let computer = records[computerKey] as ComputerRecord | undefined;
+          let computerError = "";
+          if (!computer) {
+            try {
+              computer = await loadComputer();
+            } catch (error) {
+              computerError = errorMessage(error, "Could not load the computer settings.");
+            }
+          }
+          if (request !== revision || savePending.current) return;
+
           setState((current) => {
             const pendingServers = new Map(current?.pendingServers);
             for (const entry of pendingServers) {
@@ -152,6 +176,8 @@ export function useSettingsDraft() {
             return {
               saved,
               draft: current ? rebaseAppDraft(current.saved, current.draft, saved) : saved,
+              computer,
+              computerChange: current?.computerChange,
               servers,
               pendingServers,
               skills: current?.skills ?? loadedSkills,
@@ -159,6 +185,7 @@ export function useSettingsDraft() {
             };
           });
           setLoadError("");
+          setComputerError(computerError);
         })
         .catch((error) => {
           if (request !== revision) return;
@@ -168,7 +195,12 @@ export function useSettingsDraft() {
     }
 
     function onChange(changes: Record<string, chrome.storage.StorageChange>) {
-      if (changes.settings || changes.apiKeys || Object.keys(changes).some(isMcpServerKey)) {
+      if (
+        changes.settings ||
+        changes.apiKeys ||
+        changes[computerKey] ||
+        Object.keys(changes).some(isMcpServerKey)
+      ) {
         load();
       }
     }
@@ -208,7 +240,11 @@ export function useSettingsDraft() {
   const base = hasAppEdits ? toPayload(state.saved) : null;
   const payload = hasAppEdits ? toPayload(state.draft) : null;
   const appChanged = !equalJson(base, payload);
-  const hasChanges = appChanged || !!state?.pendingServers.size || !!state?.pendingSkills.size;
+  const hasChanges =
+    appChanged ||
+    !!state?.computerChange ||
+    !!state?.pendingServers.size ||
+    !!state?.pendingSkills.size;
 
   const setDraft = <Key extends keyof AppSettings>(
     key: Key,
@@ -218,6 +254,23 @@ export function useSettingsDraft() {
       if (!current) return current;
       const value = typeof update === "function" ? update(current.draft[key]) : update;
       return { ...current, draft: { ...current.draft, [key]: value } };
+    });
+  };
+
+  const changeComputer = <K extends keyof ComputerSettings>(
+    section: K,
+    patch: Partial<ComputerSettings[K]>
+  ) => {
+    if (savePending.current) return;
+    setState((current) => {
+      if (!current?.computer) return current;
+      const computerChange = stageComputerChange(
+        current.computer.settings,
+        current.computerChange,
+        section,
+        patch
+      );
+      return { ...current, computerChange };
     });
   };
 
@@ -271,66 +324,92 @@ export function useSettingsDraft() {
     if (!state || !hasChanges || savePending.current) return;
     savePending.current = true;
     setSaving(true);
+    reportErrors("settings-save");
 
-    const appSave =
-      appChanged && base && payload
-        ? updateAppSettings((latest) => {
-          const edited = rebaseAppDraft(base, payload, latest);
-          const updates: Partial<AppSettings> = {};
-          if (!equalJson(latest.settings, edited.settings)) updates.settings = edited.settings;
-          if (!equalJson(latest.apiKeys, edited.apiKeys)) updates.apiKeys = edited.apiKeys;
-          return updates;
-        })
-        : undefined;
-    const skillSave = state.pendingSkills.size ? applySkillChanges(state.pendingSkills) : undefined;
-    const [app, skillsResult, ...serverResults] = await Promise.allSettled([
-      appSave,
-      skillSave,
-      ...[...state.pendingServers].map(async ([id, change]) => ({
-        id,
-        config: await applyMcpServerChange(id, change),
-      })),
-    ]);
-    const saved = app.status === "fulfilled" ? app.value : undefined;
-    const committedSkills = skillsResult.status === "fulfilled" ? skillsResult.value : undefined;
-    setState((current) => {
-      if (!current) return current;
-      const servers = new Map(current.servers);
-      const pendingServers = new Map(current.pendingServers);
-      for (const result of serverResults) {
-        if (result.status === "rejected") continue;
-        const { id, config } = result.value;
-        if (config) servers.set(id, config);
-        else servers.delete(id);
-        pendingServers.delete(id);
-      }
-      return {
-        saved: saved ?? current.saved,
-        draft: saved ? rebaseAppDraft(state.draft, current.draft, saved) : current.draft,
-        servers,
-        pendingServers,
-        skills: committedSkills
-          ? new Map(committedSkills.map((skill) => [skill.name, skill]))
-          : current.skills,
-        pendingSkills: committedSkills ? new Map() : current.pendingSkills,
+    try {
+      const computerChange = state.computerChange && {
+        ...state.computerChange,
+        draft: validateComputer(state.computerChange.draft, await computerLimits()),
       };
-    });
-    savePending.current = false;
-    setSaving(false);
+      const appSave =
+        appChanged || computerChange
+          ? updateAppSettings((latest) => {
+              if (!appChanged || !base || !payload) return {};
+              const edited = rebaseAppDraft(base, payload, latest);
+              const updates: Partial<AppSettings> = {};
+              if (!equalJson(latest.settings, edited.settings)) updates.settings = edited.settings;
+              if (!equalJson(latest.apiKeys, edited.apiKeys)) updates.apiKeys = edited.apiKeys;
+              return updates;
+            }, computerChange)
+          : undefined;
+      const skillSave = state.pendingSkills.size
+        ? applySkillChanges(state.pendingSkills)
+        : undefined;
+      const serverChanges = [...state.pendingServers];
+      const [app, skillsResult, ...serverResults] = await Promise.allSettled([
+        appSave,
+        skillSave,
+        ...serverChanges.map(async ([id, change]) => ({
+          id,
+          config: await applyMcpServerChange(id, change),
+        })),
+      ]);
+      const committed = app.status === "fulfilled" ? app.value : undefined;
+      const committedSkills = skillsResult.status === "fulfilled" ? skillsResult.value : undefined;
+      setState((current) => {
+        if (!current) return current;
+        const servers = new Map(current.servers);
+        const pendingServers = new Map(current.pendingServers);
+        for (const result of serverResults) {
+          if (result.status === "rejected") continue;
+          const { id, config } = result.value;
+          if (config) servers.set(id, config);
+          else servers.delete(id);
+          pendingServers.delete(id);
+        }
+        return {
+          ...current,
+          saved: committed?.app ?? current.saved,
+          draft: committed
+            ? rebaseAppDraft(state.draft, current.draft, committed.app)
+            : current.draft,
+          computer: committed?.computer ?? current.computer,
+          computerChange: committed?.computer ? undefined : current.computerChange,
+          servers,
+          pendingServers,
+          skills: committedSkills
+            ? new Map(committedSkills.map((skill) => [skill.name, skill]))
+            : current.skills,
+          pendingSkills: committedSkills ? new Map() : current.pendingSkills,
+        };
+      });
 
-    if (app.status === "rejected") {
-      console.error("Error saving settings:", app.reason);
-      toast.error("Failed to save settings");
-    } else if (saved) {
-      void Browser.runtime.sendMessage({ action: ACTIONS.reloadPanel }).catch(() => { });
-    }
-    const serverError = serverResults.find((result) => result.status === "rejected");
-    if (serverError) toast.error(errorMessage(serverError.reason, "Failed to save MCP servers"));
-    if (skillsResult.status === "rejected") {
-      toast.error(errorMessage(skillsResult.reason, "Failed to save skills"));
-    }
-    if (app.status === "fulfilled" && skillsResult.status === "fulfilled" && !serverError) {
-      toast.success("Changes saved");
+      const errors: string[] = [];
+      if (app.status === "rejected") {
+        console.error("Error saving settings:", app.reason);
+        errors.push(errorMessage(app.reason, "Failed to save settings."));
+      }
+      for (const [index, result] of serverResults.entries()) {
+        if (result.status !== "rejected") continue;
+        const [, change] = serverChanges[index];
+        const name = (change.draft ?? change.original)?.server.name;
+        errors.push(
+          errorMessage(
+            result.reason,
+            name ? `Failed to save ${name}.` : "Failed to save an MCP server."
+          )
+        );
+      }
+      if (skillsResult.status === "rejected") {
+        errors.push(errorMessage(skillsResult.reason, "Failed to save skills."));
+      }
+      reportErrors("settings-save", errors);
+      if (!errors.length) toast.success("Changes saved");
+    } catch (error) {
+      reportErrors("settings-save", [errorMessage(error, "Failed to save settings.")]);
+    } finally {
+      savePending.current = false;
+      setSaving(false);
     }
   };
 
@@ -349,31 +428,46 @@ export function useSettingsDraft() {
   }
 
   return {
+    saved: state?.saved,
     draft: state?.draft,
+    computerRecord: state?.computer,
+    computerSettings: state?.computerChange?.draft ?? state?.computer?.settings,
+    computerError,
     loadError,
+    errors: [
+      ...(loadError ? [{ id: "load-settings", kind: "error" as const, message: loadError }] : []),
+      ...(skillLoadError
+        ? [{ id: "load-skills", kind: "error" as const, message: skillLoadError }]
+        : []),
+    ],
     hasChanges,
     saving,
     savedMemoryEnabled: state?.saved.settings.featureMemory ?? false,
     servers: [...visibleServers.values()].sort((a, b) =>
       a.server.name.localeCompare(b.server.name)
     ),
-    skills: visibleSkills && [...visibleSkills.values()].sort((a, b) => a.name.localeCompare(b.name)),
+    skills:
+      visibleSkills && [...visibleSkills.values()].sort((a, b) => a.name.localeCompare(b.name)),
     skillLoadError,
     setSettings: (update: SetStateAction<Settings>) => setDraft("settings", update),
     setApiKeys: (update: SetStateAction<ApiKeys>) => setDraft("apiKeys", update),
+    changeComputer,
     stageServer,
     stageSkill,
     save,
-    cancel: () =>
+    cancel: () => {
+      reportErrors("settings-save");
       setState(
         (current) =>
           current && {
             ...current,
             draft: current.saved,
+            computerChange: undefined,
             pendingServers: new Map(),
             pendingSkills: new Map(),
           }
-      ),
+      );
+    },
     resetDefaults: () => setState((current) => current && { ...current, draft: defaults }),
   };
 }

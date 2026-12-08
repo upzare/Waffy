@@ -1,7 +1,9 @@
 import { stepCountIs, streamText, type ModelMessage, type StopCondition, type ToolSet } from "ai";
 import { createBrowserAISessionHooks } from "./browser-ai";
 import { generateStepLabel } from "./generate";
-import { getStageConfig, resolveModel } from "./model";
+import { getStageConfig, prepareModelAttachments, resolveModel } from "./model";
+import { loadModelCapabilities } from "./model-catalog";
+import { modelReasoningOptions } from "./model-reasoning";
 import { MODES, resolveBuiltInTools, STAGE_TOOL_ACCESS, type StreamMode } from "./modes";
 import {
   MCP_INSTRUCTIONS,
@@ -12,6 +14,7 @@ import {
 import { withSkillInstructions } from "./messages";
 import { createToolExecutor } from "./tools/execute";
 import { MEMORY_TOOLS } from "./tools/memory";
+import { createComputerToolSession, type ComputerCommandTracker } from "@/lib/computer/tools";
 import { getFeatureFlags } from "@/lib/features";
 import { getMcpProviders, openMcpTurn } from "@/lib/mcp/turn";
 import { aiObservability } from "@/lib/posthog";
@@ -24,14 +27,15 @@ interface StreamResponseOptions {
   abortSignal: AbortSignal;
   skill?: StoredSkill;
   toolsContext?: Record<string, object>;
+  onReasoning?: (reasoning: string) => void | Promise<void>;
   onToolActivity?: (label: string | null) => void;
   onMcpUnavailable?: (message: string) => void;
+  computerCommandTracker?: ComputerCommandTracker;
 }
 
-export type StageEvent =
+type StageEvent =
   | { type: "text.stream"; text: string }
   | { type: "execution.step"; label: string }
-  | { type: "tools.pending" }
   | { type: "response.completed"; finalText: string };
 
 const MAX_SDK_TOOL_STEPS = 10;
@@ -44,8 +48,10 @@ export async function* streamResponse({
   abortSignal,
   skill,
   toolsContext,
+  onReasoning,
   onToolActivity,
   onMcpUnavailable,
+  computerCommandTracker,
 }: StreamResponseOptions): AsyncGenerator<StageEvent> {
   abortSignal.throwIfAborted();
   const config = MODES[mode];
@@ -53,9 +59,11 @@ export async function* streamResponse({
   const flags = getFeatureFlags(settings.settings);
   const builtInTools = resolveBuiltInTools(config, flags);
   const memoryEnabled = access.memory && flags.featureMemory;
-  const automation = mode === "t2";
   const stageConfig = getStageConfig(settings.settings.models, mode);
   const model = await resolveModel(stageConfig, settings.apiKeys, settings.settings.customApi);
+  const capabilities = await loadModelCapabilities(stageConfig);
+  const reasoningOptions = modelReasoningOptions(stageConfig, capabilities);
+  abortSignal.throwIfAborted();
   const browserSessions =
     stageConfig.provider === "browser-ai" ? createBrowserAISessionHooks() : undefined;
   const mcp = access.mcp
@@ -64,6 +72,8 @@ export async function* streamResponse({
       onToolStart: onToolActivity,
     })
     : undefined;
+  const computer = mode === "computer" ? createComputerToolSession(abortSignal, computerCommandTracker) : undefined;
+  const automation = mode === "t2";
 
   try {
     const memoryInstructions = automation ? EXECUTION_MEMORY_INSTRUCTIONS : MEMORY_INSTRUCTIONS;
@@ -81,14 +91,20 @@ export async function* streamResponse({
     const toolStepLimit = mcp || memoryEnabled ? MAX_SDK_TOOL_STEPS : 1;
     const stepLimit = stepCountIs(toolStepLimit + 1);
     const executeTools = createToolExecutor({
-      handlers: config.handlers,
+      handlers: { ...config.handlers, ...computer?.handlers },
       automation,
       browserAI: stageConfig.provider === "browser-ai",
       mcp,
       abortSignal,
       onToolActivity,
     });
-    const transcript = skill ? withSkillInstructions(messages, skill) : [...messages];
+    const prepared = await prepareModelAttachments(
+      stageConfig,
+      settings.apiKeys,
+      messages,
+      abortSignal
+    );
+    const transcript = skill ? withSkillInstructions(prepared, skill) : [...prepared];
     let previousReasoning = "";
     let hasStreamedText = false;
 
@@ -96,6 +112,7 @@ export async function* streamResponse({
       abortSignal.throwIfAborted();
       const result = streamText({
         model,
+        ...reasoningOptions,
         instructions,
         tools: Object.keys(tools).length ? tools : undefined,
         stopWhen: mcp || memoryEnabled ? stepLimit : [hasResponseText, stepLimit],
@@ -116,16 +133,20 @@ export async function* streamResponse({
         if (part.type === "start-step") firstDelta = true;
         if (part.type !== "text-delta" || !part.text) continue;
         if (firstDelta) onToolActivity?.(null);
-        yield {
-          type: "text.stream",
-          text: firstDelta && hasStreamedText ? "\n\n" + part.text : part.text,
-        };
+        if (!automation) {
+          yield {
+            type: "text.stream",
+            text: firstDelta && hasStreamedText ? "\n\n" + part.text : part.text,
+          };
+          hasStreamedText = true;
+        }
         firstDelta = false;
-        hasStreamedText = true;
       }
       abortSignal.throwIfAborted();
 
       const finalStep = await result.finalStep;
+      const currentReasoning = finalStep.reasoningText?.trim();
+      if (currentReasoning) await onReasoning?.(currentReasoning);
       void aiObservability({
         modelId: finalStep.model.modelId,
         provider: finalStep.model.provider,
@@ -150,30 +171,31 @@ export async function* streamResponse({
         return;
       }
 
-      const browserCalls =
-        automation && finalStep.text
-          ? pendingCalls.filter(({ toolName }) => Object.hasOwn(builtInTools, toolName))
-          : [];
-      if (browserCalls.length) {
-        const label = await generateStepLabel(
-          previousReasoning,
-          finalStep.text,
-          browserCalls,
-          settings,
-          abortSignal
-        ).catch(() => undefined);
-        abortSignal.throwIfAborted();
-        if (label !== undefined) previousReasoning = finalStep.text;
-        if (label) yield { type: "execution.step", label };
+      if (automation && currentReasoning) {
+        const browserCalls = pendingCalls.filter(({ toolName }) =>
+          Object.hasOwn(builtInTools, toolName)
+        );
+        if (browserCalls.length) {
+          const label = await generateStepLabel(
+            previousReasoning,
+            currentReasoning,
+            browserCalls,
+            settings,
+            abortSignal
+          ).catch(() => undefined);
+          abortSignal.throwIfAborted();
+          previousReasoning = currentReasoning;
+          if (label) yield { type: "execution.step", label };
+        }
       }
       abortSignal.throwIfAborted();
-      yield { type: "tools.pending" };
 
       if (mcp?.tools) mcp.rememberDiscoveredTools(await result.toolResults);
       transcript.push(...(await result.responseMessages));
       await executeTools(pendingCalls, transcript);
     }
   } finally {
+    computer?.close();
     browserSessions?.close();
     await mcp?.close();
   }

@@ -1,46 +1,46 @@
 import Browser from "webextension-polyfill";
 import { Plus, Settings } from "lucide-react";
+import toast from "react-hot-toast";
 import { LOGO_URL } from "@/config";
 import type { HeaderProps } from "../../types";
 
+const headerButton =
+  "flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-md border border-white/20 bg-white/10 transition-colors duration-200 hover:bg-white/15 focus-visible:outline-2";
+
 const Header: React.FC<HeaderProps> = ({ currentConversationId, currentTitle, onNewChat }) => {
   const openSettings = () => {
-    Browser.runtime.openOptionsPage();
+    void Browser.runtime
+      .openOptionsPage()
+      .catch(() => toast.error("Couldn't open extension settings."));
   };
 
   return (
-    <header className="flex items-center justify-between px-6 py-4 bg-[rgba(10,10,10,0.7)] backdrop-blur-[3px] border-b border-border z-10 gap-4">
-      <div className="flex-1">
-        {!!!currentConversationId ? (
-          <img src={LOGO_URL} alt="Waffy Logo" className="h-6 w-auto brightness-[1.2]" />
+    <header className="z-10 flex shrink-0 items-center justify-between gap-3 border-b border-border bg-[rgba(10,10,10,0.7)] px-6 py-4 backdrop-blur-[3px]">
+      <div className="min-w-9 flex-1">
+        {!currentConversationId ? (
+          <img
+            src={LOGO_URL}
+            alt="Waffy Logo"
+            className="h-6 w-auto object-contain brightness-[1.2]"
+          />
         ) : (
-          <button
-            className="flex items-center justify-center bg-[rgba(255,255,255,0.1)] border border-[rgba(255,255,255,0.2)] text-white w-9 h-9 rounded-md cursor-pointer transition-[background] duration-200 ease-in-out hover:bg-[rgba(255,255,255,0.15)]"
-            onClick={onNewChat}
-            title="New Chat"
-          >
+          <button type="button" className={headerButton} onClick={onNewChat} title="New Chat">
             <Plus className="w-5 h-5 stroke-white" />
           </button>
         )}
       </div>
 
-      {!!currentConversationId && (
-        <div className="flex overflow-hidden">
-          <div
-            className="text-base font-medium text-white text-center text-ellipsis whitespace-nowrap overflow-hidden"
-            title={currentTitle}
-          >
-            {currentTitle}
-          </div>
+      {currentConversationId && (
+        <div
+          className="min-w-0 truncate text-center text-base font-medium text-white"
+          title={currentTitle}
+        >
+          {currentTitle}
         </div>
       )}
 
-      <div className="flex-1 flex justify-end">
-        <button
-          className="flex items-center justify-center bg-[rgba(255,255,255,0.1)] border border-[rgba(255,255,255,0.2)] text-white w-9 h-9 rounded-md cursor-pointer transition-[background] duration-200 ease-in-out hover:bg-[rgba(255,255,255,0.15)]"
-          title="Settings"
-          onClick={openSettings}
-        >
+      <div className="flex flex-1 shrink-0 items-center justify-end">
+        <button type="button" className={headerButton} title="Settings" onClick={openSettings}>
           <Settings className="w-5 h-5 stroke-white" />
         </button>
       </div>

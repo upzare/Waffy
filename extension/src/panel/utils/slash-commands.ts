@@ -3,18 +3,19 @@ import { isModeEnabled } from "@/lib/features";
 
 export type SlashCommand = Exclude<MessageMode, "base">;
 export const NO_SLASH_COMMAND = -1;
+export const SLASH_MARKUP = "/[__display__](__id__)";
 type PromptCommand = { value: SlashCommand; start: number; end: number };
 
 const SLASH_COMMANDS: { value: SlashCommand; description: string }[] = [
   { value: "search", description: "Search the web and answer" },
   { value: "research", description: "Deep research from the page" },
   { value: "automate", description: "Run browser automation" },
+  { value: "computer", description: "Work in Waffy's computer" },
 ];
 
-const COMMAND_PATTERN = new RegExp(
-  `^/(${SLASH_COMMANDS.map(({ value }) => value).join("|")})`,
-  "i"
-);
+const COMMAND_NAMES = SLASH_COMMANDS.map(({ value }) => value).join("|");
+const COMMAND_PATTERN = new RegExp(`^/(${COMMAND_NAMES})`, "i");
+export const SLASH_MARKUP_PATTERN = new RegExp(`/\\[(${COMMAND_NAMES})\\]\\(\\1\\)`, "gi");
 
 export const getSlashCommands = (flags: FeatureFlags) =>
   SLASH_COMMANDS.filter(({ value }) => isModeEnabled(value, flags));
