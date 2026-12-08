@@ -237,7 +237,9 @@ const ChatContainer: React.FC<ChatContainerProps> = ({
                             <RenderResponse
                               content={msg.content.text}
                               computerCommandsUrl={
-                                conversationId && msg.content.computer?.length
+                                conversationId &&
+                                  (!isStreamingMessage || interrupted) &&
+                                  msg.content.computer?.length
                                   ? computerCommandsPath(conversationId, msg.id)
                                   : undefined
                               }

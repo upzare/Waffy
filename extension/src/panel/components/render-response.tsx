@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { defaultRehypePlugins, Streamdown } from "streamdown";
 import { code } from "@streamdown/code";
-import toast from "react-hot-toast";
+import { ViewCommandsButton } from "./commands-container";
 import { DropdownSteps } from "../components/dropdown-steps";
 import {
   ChevronDown,
@@ -9,8 +9,6 @@ import {
   CheckCircle2,
   CircleX,
   CirclePause,
-  ExternalLink,
-  Terminal,
   type LucideIcon,
 } from "lucide-react";
 
@@ -20,7 +18,6 @@ import {
   computerDisplayPage,
   computerPreviewPage,
 } from "@/lib/computer/protocol";
-import { openComputerTab } from "@/lib/computer/tabs";
 import type { Message } from "@/types";
 
 interface RenderResponseProps {
@@ -243,42 +240,20 @@ const RenderResponse = ({
 }: RenderResponseProps) => {
   const [isExecutingExpanded, setIsExecutingExpanded] = useState(false);
   const [activityPresent, setActivityPresent] = useState(false);
-  const outcome = aborted
-    ? { icon: CirclePause, label: "Task Interrupted" }
-    : getTaskOutcome(taskStatus);
+  const executing = isExecuting && !aborted;
+  const outcome = aborted ? { icon: CirclePause, label: "Actions" } : getTaskOutcome(taskStatus);
 
   return (
     <div className="w-full">
-      {computerCommandsUrl && (
-        <button
-          type="button"
-          onClick={() => {
-            void openComputerTab(computerCommandsUrl).catch(() =>
-              toast.error("Couldn't open commands.")
-            );
-          }}
-          className="mb-3 flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-border bg-black/60 p-3 text-left text-xs text-white transition-colors duration-300 hover:bg-black/70 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white/60"
-        >
-          <span className="flex min-w-0 items-center gap-2">
-            <Terminal size={16} className="shrink-0" aria-hidden />
-            View Commands
-          </span>
-          <ExternalLink size={16} className="shrink-0" aria-hidden />
-        </button>
-      )}
       <MarkdownContent isAnimating={isInitial}>{content?.response}</MarkdownContent>
-
-      {aborted && !content?.execution?.length && !isExecuting && (
-        <p className="mt-2 text-xs text-text-muted">Task Interrupted</p>
-      )}
 
       {(Boolean(content?.execution?.length) || isExecuting) && (
         <StatusPanel
           expanded={isExecutingExpanded}
           onToggle={() => setIsExecutingExpanded((open) => !open)}
-          status={getExecutionStatus(isExecuting && !aborted, outcome)}
+          status={getExecutionStatus(executing, outcome)}
         >
-          <DropdownSteps steps={content?.execution || []} isExecuting={isExecuting} />
+          <DropdownSteps steps={content?.execution || []} isExecuting={executing} />
         </StatusPanel>
       )}
 
@@ -292,6 +267,10 @@ const RenderResponse = ({
           <ToolActivityLabel text={toolActivityText} onPresenceChange={setActivityPresent} />
         </div>
       )}
+
+      {computerCommandsUrl && <ViewCommandsButton url={computerCommandsUrl} />}
+
+      {aborted && <p className="mt-3 text-xs text-text-muted">Task Interrupted</p>}
     </div>
   );
 };

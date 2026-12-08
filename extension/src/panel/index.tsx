@@ -5,6 +5,7 @@ import toast, { Toaster } from "react-hot-toast";
 import Browser from "webextension-polyfill";
 import { APICallError, UnsupportedFunctionalityError, type ModelMessage } from "ai";
 import { ErrorReportingProvider, useErrorReporting } from "@/components/notices";
+import { RunningCommands } from "./components/commands-container";
 import { ErrorContainer } from "./components/error-container";
 import Header from "./components/header";
 import ChatContainer from "./components/chat-container";
@@ -45,6 +46,7 @@ import {
 } from "@/lib/helper";
 import { getAppSettings, DEFAULT_PINNED_PROMPTS } from "@/lib/client";
 import { useComputerRecord } from "@/lib/computer/hooks";
+import { computerCommandsPath } from "@/lib/computer/protocol";
 import {
   PENDING_PANEL_ACTION_KEY,
   PENDING_PANEL_ACTION_TTL_MS,
@@ -964,6 +966,8 @@ const App = () => {
   const chatErrors = errors.filter(({ source }) => source === "chat-response");
   const hasSettingsNotice = notices.length > 0 || errors.some(({ source }) => source !== "chat-response");
   const canSend = hasSettings && notices.length === 0 && (message.trim().length > 0 || files.length > 0);
+  const conversationId = conversationIdRef.current;
+  const streamingMessage = streamingMessageId ? messages.findLast(({ id }) => id === streamingMessageId) : undefined;
 
   return (
     <>
@@ -971,7 +975,7 @@ const App = () => {
       <Particles quantity={100} />
       <WorkingDialog open={showWorkingDialog} onClose={() => setShowWorkingDialog(false)} />
       <HistorySidebar
-        currentConversationId={conversationIdRef.current}
+        currentConversationId={conversationId}
         conversations={conversations}
         onSelectConversation={handleSelectConversation}
         onRemoveConversation={handleItemRemove}
@@ -979,7 +983,7 @@ const App = () => {
       />
       <div className="w-full h-screen flex flex-col relative overflow-hidden">
         <Header
-          currentConversationId={conversationIdRef.current}
+          currentConversationId={conversationId}
           currentTitle={currentTitle}
           onNewChat={handleNewChat}
         />
@@ -991,7 +995,7 @@ const App = () => {
         />
         <ChatContainer
           hidden={panelView !== "chat"}
-          conversationId={conversationIdRef.current}
+          conversationId={conversationId}
           messages={messages}
           streaming={streaming}
           streamingMessageId={streamingMessageId}
@@ -1001,6 +1005,13 @@ const App = () => {
           onRetryMessage={handleRetryMessage}
           onRevertMessage={handleRevertMessage}
         />
+        {panelView === "chat" &&
+          conversationId &&
+          streaming !== "interrupted" &&
+          streamingMessage?.mode === "computer" &&
+          Boolean(streamingMessage.content.computer?.length) && (
+            <RunningCommands url={computerCommandsPath(conversationId, streamingMessage.id)} />
+          )}
         <InputContainer
           canSend={canSend}
           isGenerating={isGenerating}
