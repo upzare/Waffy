@@ -199,9 +199,9 @@ export function NetworkFields({
         label="Network"
         hint={
           value.mode === "offline"
-            ? "Guest commands run locally. Enable a network to clone repositories or install packages."
+            ? "Waffy's computer will not have access to the internet."
             : value.mode === "freewisp"
-              ? `Guest internet traffic goes through the public relay at ${freeWispUrl}.`
+              ? `Waffy's computer internet traffic goes through ${freeWispUrl}.`
               : undefined
         }
       >
@@ -238,7 +238,7 @@ export function NetworkFields({
       {tailscale && (
         <>
           <div className="grid gap-4 sm:grid-cols-2">
-            <ComputerField label="Tailscale device name" hint="Name for Waffy Computer.">
+            <ComputerField label="Tailscale device name" hint="Name for Waffy's Computer.">
               <input
                 className={textInput}
                 value={value.hostname}

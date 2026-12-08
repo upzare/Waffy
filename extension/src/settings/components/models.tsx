@@ -48,66 +48,43 @@ const CUSTOM_MODEL_OPTION = "__custom__";
 const STAGE_GROUPS: StageGroup[] = [
   {
     title: "General",
-    subtitle: "Use browser models for free and cloud models for more advanced reasoning.",
+    subtitle: "Use browser models for free and cloud models for more advanced tasks.",
     stages: [
       {
         id: "base",
-        description: "The default model for chat and everything else.",
-        recommendation: (
-          <>
-            Use the Browser AI model for free. For more advanced reasoning and querying, switch to a
-            cloud model.
-          </>
-        ),
-      },
-      {
-        id: "search",
-        description: "Searches the web and answers the user's query.",
-        recommendation: (
-          <>Browser models is fine here, or use a fast cloud model for better quality.</>
-        ),
-      },
-      {
-        id: "research",
-        description: "Deep research and synthesis using the current page as source.",
-        recommendation: (
-          <>
-            Prefer a capable cloud model for thorough analysis and synthesis. Browser models works
-            for lighter page summaries.
-          </>
-        ),
+        description: "Powers chat, page summaries, web search and writing tools.",
+        recommendation: "Use Browser AI or local models for free. For advanced reasoning, switch to cloud models.",
       },
       {
         id: "computer",
-        description: "Runs the /computer agent.",
+        description: "Uses Waffy's computer to carry out your requests.",
+        recommendation: "Choose a model that has good reasoning capabilities and context window.",
       },
     ],
   },
   {
     title: "Automation",
-    subtitle: "Cloud models recommended for multi-step browser tasks.",
+    subtitle: "Choose the models Waffy uses for browser automation.",
     stages: [
       {
         id: "t1",
         description: "Analyzes prompts and generates a plan for the automation task.",
+        recommendation: "Choose a model with strong reasoning and instruction following.",
       },
       {
         id: "t2",
         description: "Performs the automation task based on the generated plan.",
-        recommendation: (
-          <>
-            Choose a model with image input and tool calling so it can locate elements in
-            screenshots and interact with them.
-          </>
-        ),
+        recommendation: "Choose a model that has visual grounding support and reasoning capabilities.",
       },
       {
         id: "t3",
         description: "Verifies the task completion and summarizes the result.",
+        recommendation: "Choose a lightweight model with tool calling capabilities.",
       },
       {
         id: "step",
         description: "Creates short labels for each execution step.",
+        recommendation: "Choose a fast, non-reasoning model to keep progress updates responsive.",
       },
     ],
   },

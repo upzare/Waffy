@@ -25,7 +25,7 @@ Choose from built-in browser AI, a local model server such as Ollama or LM Studi
 
 ### Web search and research
 
-Search and Research are on by default and use DuckDuckGo for web searches. Type `/` in the composer to choose a mode. Manage these modes in **Settings → General**.
+Ask Chat to look up current information, compare sources, or research a topic. Waffy uses DuckDuckGo to find sources and can read the results. **Web Search** is on by default and can be turned off in **Settings → General**.
 
 ### In-page AI writing tools
 
@@ -41,11 +41,11 @@ Waffy can automatically remember lasting details from your conversations, such a
 
 Skills give Waffy instructions you can reuse for tasks such as comparing products, reviewing a page, or formatting research notes. Go to **Settings → Skills**, choose **Import SKILL.md**, confirm the import, and select **Save Changes**.
 
-Type `$` in the composer to pick a skill for one message. For example, use `/research $compare-products Compare @Laptop A and @Laptop B` to combine a skill with Research mode and two tabs. Skills work with Chat, Search, Research, Computer, and Automation. Import a file with the same skill name to review and replace the installed version. See the [Agent Skills file specification](https://agentskills.io/specification).
+Type `$` in the composer to pick a skill for one message. In Chat, use `$compare-products Compare @Laptop A and @Laptop B` to combine a skill with two open tabs. Skills work with Chat, Computer, and Automation. Import a file with the same skill name to review and replace the installed version. See the [Agent Skills file specification](https://agentskills.io/specification).
 
 ### MCP server integrations
 
-Waffy’s built-in MCP client can discover and call tools from the Model Context Protocol (MCP) servers you enable. Depending on the server, these tools can search connected documents or update records in another app. MCP tools are available in Chat, Search, Research, Computer, and the planning and execution stages of Automation.
+Waffy’s built-in MCP client can discover and call tools from the Model Context Protocol (MCP) servers you enable. Depending on the server, these tools can search connected documents or update records in another app. MCP tools are available in Chat, Computer, and the planning and execution stages of Automation.
 
 1. Go to **Settings → MCP Servers → Add server**. Enter a name and a Streamable HTTP endpoint.
 2. Choose **None**, **Bearer token**, or **OAuth** for authentication and select **Add server**.
@@ -55,11 +55,11 @@ Use HTTPS for remote servers. Localhost HTTP works with **None** or **Bearer tok
 
 ### Browser automation
 
-Enable automation in **Settings → General** or during setup. Use `/automate` when you want Waffy to fill a form, click through a flow, or move between tabs.
+Browser automation is on by default. You can turn it off during setup or in **Settings → General**. Use `/automate` when you want Waffy to fill a form, click through a flow, or move between tabs.
 
 Waffy plans the task and uses screenshots to locate page elements. It can click, type, drag, scroll, choose dropdown options, and open or switch tabs. For execution, use a vision model that can locate UI elements in screenshots, such as **gemini-3.6-flash**.
 
-### Linux computer
+### Waffy's Computer
 
 Waffy provisions one local ARM64 Debian computer on installation. First-run setup lets you choose its virtual CPU count, memory, and network before starting it. **Settings → Computer** is where you manage power, disks and backups, boot mode, display, audio, and peripherals. Audio playback starts off.
 
@@ -67,7 +67,7 @@ Use `/computer` to have Waffy run tasks in the guest. For example, ask it to clo
 
 To share a shell with the agent, ask it to work in the live console and hand it back when finished. Open **Settings → Computer → Console** to watch the output. Keyboard input pauses while the agent has control. It returns when the agent finishes or you select **Stop** in chat. You can also use **Take back control** in the console.
 
-Offline is the default network in setup. For `git clone`, package installation, or tools such as OpenCode, choose a network in setup or in **Settings → Computer → Networking**. Reboot the computer after changing its network in Settings. The guest uses its own credentials. Computer mode uses Chrome's connection for web searches and page fetches when Search Mode is enabled.
+Offline is the default network in setup. For `git clone`, package installation, or tools such as OpenCode, choose a network in setup or in **Settings → Computer → Networking**. Reboot the computer after changing its network in Settings. The guest uses its own credentials. Computer mode uses Chrome's connection for web searches and page fetches when **Web Search** is enabled.
 
 Configure the required **Computer Model** in **Settings → Models**.
 
@@ -77,10 +77,8 @@ Choose a provider and a model for each stage in **Settings → Models**.
 
 | Stage     | What it does                                                     |
 | --------- | ---------------------------------------------------------------- |
-| Base      | Handles chat, Draft & Rewrite, chat titles, and memory summaries |
-| Search    | Answers questions using web search                               |
-| Research  | Synthesizes information from the page and the web                |
-| Computer  | Runs the Linux computer agent                                    |
+| Base      | Chat, web research, Draft & Rewrite, titles, and memory summaries |
+| Computer  | Runs tasks in Waffy's Computer                                   |
 | Planning  | Turns a request into an automation plan                          |
 | Execution | Uses screenshots to interact with web pages                      |
 | Output    | Checks the outcome and reports what happened                     |

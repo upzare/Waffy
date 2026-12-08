@@ -82,17 +82,12 @@ const FEATURE_TOGGLES: {
 }[] = [
     {
       key: "featureSearch",
-      label: "Search",
-      description: "Search the web, read the best page, and answer from what it says.",
-    },
-    {
-      key: "featureResearch",
-      label: "Research",
-      description: "Work across several sources and come back with a fuller answer.",
+      label: "Web Search",
+      description: "Find and read public web pages using your browser.",
     },
     {
       key: "featureAutomation",
-      label: "Automation",
+      label: "Browser Automation",
       description: "Give a task. It clicks, types, and scrolls until the task is done.",
     },
     {
@@ -146,7 +141,6 @@ const Onboarding = () => {
   if (provider === "custom") model = customModel;
   if (provider === "browser-ai") model = "default";
   const [featureSearch, setFeatureSearch] = useState(DEFAULT_FEATURES.featureSearch);
-  const [featureResearch, setFeatureResearch] = useState(DEFAULT_FEATURES.featureResearch);
   const [featureAutomation, setFeatureAutomation] = useState(DEFAULT_FEATURES.featureAutomation);
   const [featureMemory, setFeatureMemory] = useState(DEFAULT_FEATURES.featureMemory);
   const [analytics, setAnalytics] = useState(true);
@@ -270,7 +264,6 @@ const Onboarding = () => {
           const nextSettings: Settings = {
             ...settings,
             featureSearch,
-            featureResearch,
             featureAutomation,
             featureMemory,
             analytics,
@@ -292,7 +285,7 @@ const Onboarding = () => {
         { original: computerChange?.original ?? record.settings, draft: specification }
       );
       try {
-        const connection = await connectComputer(() => {});
+        const connection = await connectComputer(() => { });
         try {
           await connection.request({ type: "power", action: "start" });
         } finally {
@@ -327,10 +320,9 @@ const Onboarding = () => {
     setStep((current) => current + 1);
   };
 
-  const flags = { featureSearch, featureResearch, featureAutomation, featureMemory };
+  const flags = { featureSearch, featureAutomation, featureMemory };
   const setFlag = (key: keyof typeof flags, value: boolean) => {
     if (key === "featureSearch") setFeatureSearch(value);
-    if (key === "featureResearch") setFeatureResearch(value);
     if (key === "featureAutomation") setFeatureAutomation(value);
     if (key === "featureMemory") setFeatureMemory(value);
   };
@@ -916,8 +908,8 @@ const ComputerStep = ({
     <div>
       <StepHeading
         eyebrow="05 · Computer"
-        title="Configure Waffy’s computer"
-        body="Choose the resources and network for the Linux computer used by /computer."
+        title="Configure Waffy's Computer"
+        body="Choose its virtual CPUs, memory, and network settings."
       />
       <div className="mt-8">
         {computer ? (

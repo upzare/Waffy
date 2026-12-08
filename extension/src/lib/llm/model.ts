@@ -11,8 +11,6 @@ import { createBrowserAIModel, ensureBrowserAIModelReady } from "./browser-ai";
 
 export const DEFAULT_MODELS: Record<StageId, ModelConfig> = {
   base: { provider: "browser-ai", model: "default" },
-  search: { provider: "browser-ai", model: "default" },
-  research: { provider: "browser-ai", model: "default" },
   computer: { provider: "browser-ai", model: "default" },
   t1: { provider: "google", model: "gemini-flash-latest" },
   t2: { provider: "google", model: "gemini-3.6-flash" },
@@ -22,8 +20,6 @@ export const DEFAULT_MODELS: Record<StageId, ModelConfig> = {
 
 export const MODEL_STAGE_LABELS: Record<StageId, string> = {
   base: "Base Model",
-  search: "Search Model",
-  research: "Research Model",
   computer: "Computer Model",
   t1: "Planning Model",
   t2: "Execution Model",

@@ -108,8 +108,6 @@ type MessageText = NonNullable<Message["content"]["text"]>;
 const RESPONSE_DISPLAY = { status: "GENERATING", stream: "response" } as const;
 const STAGE_DISPLAY = {
   base: RESPONSE_DISPLAY,
-  search: RESPONSE_DISPLAY,
-  research: RESPONSE_DISPLAY,
   computer: RESPONSE_DISPLAY,
   t1: RESPONSE_DISPLAY,
   t2: { status: "EXECUTING", stream: "execution" },

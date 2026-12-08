@@ -1,4 +1,5 @@
 import type { ModelConfig, Settings } from "@/types";
+import { removeSearchAndResearchSettings } from "./remove-search-and-research-settings";
 import { removeTitleAndMemoryModels } from "./remove-title-and-memory-models";
 import { renameOutputStage } from "./rename-output-stage";
 
@@ -10,6 +11,7 @@ export type StoredSettings = Partial<Omit<Settings, "models">> & {
 const settingsMigrations: readonly ((settings: StoredSettings) => StoredSettings)[] = [
   renameOutputStage,
   removeTitleAndMemoryModels,
+  removeSearchAndResearchSettings,
 ];
 
 export function applySettingsMigrations(settings: StoredSettings): StoredSettings {
