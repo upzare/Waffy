@@ -63,12 +63,11 @@ import {
   deleteConversation,
 } from "@/lib/db";
 import { findSkillByName, observeSkills, readSelectedSkill } from "@/lib/skills/storage";
-import { getBrowserAIStatus } from "@/lib/llm/browser-ai";
+import { loadBrowserAIInfo } from "@/lib/llm/browser-ai";
 import { getStageConfig } from "@/lib/llm/model";
 import { loadModelCatalog } from "@/lib/llm/model-catalog";
-import { useModelCatalog } from "@/lib/llm/use-model-catalog";
 import { modelNotices } from "@/lib/llm/model-notices";
-import { hasApiKey, isCloudProvider, PROVIDERS } from "@/lib/llm/providers";
+import { isCloudProvider } from "@/lib/llm/providers";
 import { generateTitle } from "@/lib/llm/generate";
 import {
   buildConversationMessages,
@@ -140,16 +139,22 @@ const App = () => {
   const [appSettings, setAppSettings] = useState<AppSettings>();
   const hasSettings = appSettings !== undefined;
   const computerRecord = useComputerRecord();
-  const { notices, browserAIStatus, setBrowserAIStatus } = useAppNotices(appSettings, computerRecord);
+  const composerMode = readPromptControls(message).command?.value ?? "base";
+  const { notices, catalogState, browserAI, setBrowserAI } = useAppNotices(
+    appSettings,
+    computerRecord,
+    { stages: modelStagesForMode(composerMode) }
+  );
   const [skills, setSkills] = useState<SkillSummary[]>([]);
 
   const features = appSettings ? getFeatureFlags(appSettings.settings) : DEFAULT_FEATURES;
   const pinnedPrompts = appSettings?.settings.pinnedPrompts ?? DEFAULT_PINNED_PROMPTS;
-  const { catalog } = useModelCatalog(
-    !!appSettings && PROVIDERS.some(({ id }) => hasApiKey(appSettings.apiKeys, id))
+  const acceptedFileTypes = getPromptFileTypes(
+    composerMode,
+    appSettings?.settings,
+    catalogState.catalog,
+    browserAI?.capabilities
   );
-  const composerMode = readPromptControls(message).command?.value ?? "base";
-  const acceptedFileTypes = getPromptFileTypes(composerMode, appSettings?.settings.models, catalog);
 
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [currentTitle, setCurrentTitle] = useState("New Chat");
@@ -497,13 +502,25 @@ const App = () => {
     const stages = modelStagesForMode(mode);
     const { models } = settings.settings;
     const providers = stages.map((stage) => getStageConfig(models, stage).provider);
-    const status = providers.includes("browser-ai") ? await getBrowserAIStatus() : undefined;
-    if (status) setBrowserAIStatus(status);
-    if (modelNotices(settings, status, { stages }).length) return;
+    const [latestBrowserAI, catalogState] = await Promise.all([
+      providers.includes("browser-ai") ? loadBrowserAIInfo() : undefined,
+      providers.some(isCloudProvider) ? loadModelCatalog() : undefined,
+    ]);
+    const latestCatalog = catalogState?.catalog;
+    if (latestBrowserAI) setBrowserAI(latestBrowserAI);
+    const [issue] = modelNotices(settings, latestBrowserAI, { stages, catalog: latestCatalog });
+    if (issue) {
+      toast.error(issue.message);
+      return;
+    }
 
     if (promptFiles.length) {
-      const catalog = providers.some(isCloudProvider) ? (await loadModelCatalog()).catalog : {};
-      const types = getPromptFileTypes(mode, models, catalog);
+      const types = getPromptFileTypes(
+        mode,
+        settings.settings,
+        latestCatalog,
+        latestBrowserAI?.capabilities
+      );
       const errors = promptFiles.flatMap(({ payload }) => {
         const error = attachmentError(payload, types);
         return error ? [error] : [];

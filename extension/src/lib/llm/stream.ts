@@ -1,9 +1,8 @@
 import { stepCountIs, streamText, type ModelMessage, type StopCondition, type ToolSet } from "ai";
 import { createBrowserAISessionHooks } from "./browser-ai";
 import { generateStepLabel } from "./generate";
-import { getStageConfig, prepareModelAttachments, resolveModel } from "./model";
-import { loadModelCapabilities } from "./model-catalog";
-import { modelReasoningOptions } from "./model-reasoning";
+import { loadStageModel, prepareModelAttachments, supportsModelStage } from "./model";
+import { canCallTools } from "./model-catalog";
 import { MODES, resolveBuiltInTools, STAGE_TOOL_ACCESS, type StreamMode } from "./modes";
 import {
   MCP_INSTRUCTIONS,
@@ -53,35 +52,43 @@ export async function* streamResponse({
   onMcpUnavailable,
   computerCommandTracker,
 }: StreamResponseOptions): AsyncGenerator<StageEvent> {
-  abortSignal.throwIfAborted();
   const config = MODES[mode];
   const access = STAGE_TOOL_ACCESS[mode];
   const flags = getFeatureFlags(settings.settings);
-  const builtInTools = resolveBuiltInTools(config, flags);
-  const memoryEnabled = access.memory && flags.featureMemory;
-  const stageConfig = getStageConfig(settings.settings.models, mode);
-  const model = await resolveModel(stageConfig, settings.apiKeys, settings.settings.customApi);
-  const capabilities = await loadModelCapabilities(stageConfig);
-  const reasoningOptions = modelReasoningOptions(stageConfig, capabilities);
-  abortSignal.throwIfAborted();
-  const browserSessions =
-    stageConfig.provider === "browser-ai" ? createBrowserAISessionHooks() : undefined;
-  const mcp = access.mcp
-    ? await openMcpTurn(abortSignal, {
-      onUnavailable: onMcpUnavailable,
-      onToolStart: onToolActivity,
-    })
-    : undefined;
-  const computer = mode === "computer" ? createComputerToolSession(abortSignal, computerCommandTracker) : undefined;
+  const { provider, capabilities, options } = await loadStageModel(mode, settings, abortSignal);
+  if (!supportsModelStage(mode, capabilities)) {
+    throw new Error("This model stage requires tool calling support.");
+  }
+  const toolCalling = canCallTools(capabilities);
+  const imageInput = capabilities?.input.includes("image") !== false;
+  const builtInTools = toolCalling ? resolveBuiltInTools(config, flags, imageInput) : {};
+  const memoryEnabled = toolCalling && access.memory && flags.featureMemory;
+  const browserSessions = provider === "browser-ai" ? createBrowserAISessionHooks() : undefined;
+  const mcp =
+    toolCalling && access.mcp
+      ? await openMcpTurn(abortSignal, {
+          onUnavailable: onMcpUnavailable,
+          onToolStart: onToolActivity,
+        })
+      : undefined;
+  const computer =
+    mode === "computer"
+      ? createComputerToolSession(abortSignal, computerCommandTracker)
+      : undefined;
   const automation = mode === "t2";
 
   try {
     const memoryInstructions = automation ? EXECUTION_MEMORY_INSTRUCTIONS : MEMORY_INSTRUCTIONS;
     const instructions = [
-      config.prompt(flags, Boolean(mcp)),
+      config.prompt(flags, Boolean(mcp), imageInput),
       ...(skill ? [SKILL_INSTRUCTIONS] : []),
       ...(mcp ? [MCP_INSTRUCTIONS] : []),
       ...(memoryEnabled ? [memoryInstructions] : []),
+      ...(automation && !imageInput
+        ? [
+            "This model accepts text but cannot see screenshots. Use page text and tools that do not require visual grounding.",
+          ]
+        : []),
     ].join("\n\n");
     const tools: ToolSet = {
       ...builtInTools,
@@ -93,13 +100,14 @@ export async function* streamResponse({
     const executeTools = createToolExecutor({
       handlers: { ...config.handlers, ...computer?.handlers },
       automation,
-      browserAI: stageConfig.provider === "browser-ai",
+      imageInput,
+      screenshotsAsUserMessages: provider === "browser-ai" || provider === "custom",
       mcp,
       abortSignal,
       onToolActivity,
     });
     const prepared = await prepareModelAttachments(
-      stageConfig,
+      provider,
       settings.apiKeys,
       messages,
       abortSignal
@@ -111,8 +119,7 @@ export async function* streamResponse({
     while (true) {
       abortSignal.throwIfAborted();
       const result = streamText({
-        model,
-        ...reasoningOptions,
+        ...options,
         instructions,
         tools: Object.keys(tools).length ? tools : undefined,
         stopWhen: mcp || memoryEnabled ? stepLimit : [hasResponseText, stepLimit],

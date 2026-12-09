@@ -1,13 +1,27 @@
-import { browserAI, doesBrowserSupportBrowserAI } from "@browser-ai/core";
-import type { BrowserAIChatSettings } from "@browser-ai/core";
+import {
+  browserAI,
+  doesBrowserSupportBrowserAI,
+  type BrowserAIChatSettings,
+} from "@browser-ai/core";
 import { wrapLanguageModel } from "ai";
+import type { ModelCapabilities } from "@/types";
 
 export type BrowserAIStatus =
   "unsupported" | "unavailable" | "downloadable" | "downloading" | "available";
 
+export interface BrowserAIInfo {
+  status: BrowserAIStatus;
+  capabilities?: ModelCapabilities;
+}
+
+type BrowserAIInput = NonNullable<BrowserAIChatSettings["expectedInputs"]>[number]["type"];
+
 const SUPPORTED_LANGUAGES = ["de", "en", "es", "fr", "ja"] as const;
+const CAPABILITIES_REFRESH_INTERVAL = 5 * 60 * 1000;
 
 let downloadPromise: Promise<void> | undefined;
+let loadingInfo: Promise<BrowserAIInfo> | undefined;
+let cachedCapabilities: { capabilities: ModelCapabilities; expiresAt: number } | undefined;
 const downloadProgressListeners = new Set<(progress: number) => void>();
 
 function emitDownloadProgress(progress: number) {
@@ -23,16 +37,18 @@ function getBrowserAILanguage(): (typeof SUPPORTED_LANGUAGES)[number] {
     : "en";
 }
 
-function getBrowserAIModelSettings(): BrowserAIChatSettings {
+export function createBrowserAIModel(
+  signal?: AbortSignal,
+  inputs: readonly BrowserAIInput[] = ["text"]
+) {
   const language = getBrowserAILanguage();
-  return {
-    expectedInputs: [{ type: "text", languages: [language] }, { type: "image" }],
+  return browserAI("text", {
+    expectedInputs: inputs.map((type) =>
+      type === "text" ? { type, languages: [language] } : { type }
+    ),
     expectedOutputs: [{ type: "text", languages: [language] }],
-  };
-}
-
-export function createBrowserAIModel(signal?: AbortSignal) {
-  return browserAI("text", { ...getBrowserAIModelSettings(), signal });
+    signal,
+  });
 }
 
 // One AI SDK stream can discover tools between model calls.
@@ -76,17 +92,71 @@ export function getBrowserAIModelLabel(): string {
 }
 
 export async function getBrowserAIStatus(
-  model: ReturnType<typeof createBrowserAIModel> = createBrowserAIModel()
+  model?: ReturnType<typeof createBrowserAIModel>
 ): Promise<BrowserAIStatus> {
   if (!doesBrowserSupportBrowserAI()) {
     return "unsupported";
   }
 
   try {
-    return await model.availability();
+    return await (model ?? createBrowserAIModel()).availability();
   } catch {
     return "unavailable";
   }
+}
+
+async function detectBrowserAICapabilities(): Promise<ModelCapabilities> {
+  const input: BrowserAIInput[] = ["text"];
+  for (const modality of ["image", "audio"] as const) {
+    const model = createBrowserAIModel(undefined, [...input, modality]);
+    if ((await getBrowserAIStatus(model)) === "available") input.push(modality);
+  }
+
+  let context: number | undefined;
+  const controller = new AbortController();
+  try {
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5_000)]);
+    const model = createBrowserAIModel(signal, input);
+    await model.createSessionWithProgress();
+    const size = model.getContextWindow();
+    if (size !== undefined && Number.isFinite(size) && size > 0) context = size;
+  } catch {
+    // Keep the detected modalities when the browser cannot report a context limit.
+  } finally {
+    controller.abort();
+  }
+
+  return {
+    input,
+    output: ["text"],
+    limit: context === undefined ? undefined : { context },
+    reasoning: false,
+    efforts: [],
+    toggle: false,
+    toolCall: true,
+    structuredOutput: false,
+  };
+}
+
+async function readBrowserAIInfo(): Promise<BrowserAIInfo> {
+  const status = await getBrowserAIStatus();
+  if (status !== "available") {
+    cachedCapabilities = undefined;
+    return { status };
+  }
+
+  if (!cachedCapabilities || Date.now() >= cachedCapabilities.expiresAt) {
+    const capabilities = await detectBrowserAICapabilities();
+    cachedCapabilities = { capabilities, expiresAt: Date.now() + CAPABILITIES_REFRESH_INTERVAL };
+  }
+  return { status, capabilities: cachedCapabilities.capabilities };
+}
+
+export function loadBrowserAIInfo(): Promise<BrowserAIInfo> {
+  loadingInfo ??= readBrowserAIInfo().finally(() => {
+    loadingInfo = undefined;
+  });
+  return loadingInfo;
 }
 
 async function downloadBrowserAIModel(): Promise<void> {

@@ -10,7 +10,8 @@ type ToolCall = TypedToolCall<ToolSet>;
 interface ToolExecutorOptions {
   handlers?: ToolHandlers;
   automation: boolean;
-  browserAI: boolean;
+  imageInput: boolean;
+  screenshotsAsUserMessages: boolean;
   mcp?: Awaited<ReturnType<typeof openMcpTurn>>;
   abortSignal: AbortSignal;
   onToolActivity?: (label: string | null) => void;
@@ -25,10 +26,10 @@ function attachScreenshot(
   result: ToolResultPart,
   image: string,
   text: string,
-  browserAI: boolean
+  asUserMessage: boolean
 ): () => void {
-  if (browserAI) {
-    // The Prompt API adapter accepts images in user messages and serializes tool results as text.
+  if (asUserMessage) {
+    // These adapters accept images in user messages and serialize tool results as text.
     const index = transcript.length;
     transcript.push({
       role: "user",
@@ -54,7 +55,8 @@ function attachScreenshot(
 export function createToolExecutor({
   handlers,
   automation,
-  browserAI,
+  imageInput,
+  screenshotsAsUserMessages,
   mcp,
   abortSignal,
   onToolActivity,
@@ -75,6 +77,11 @@ export function createToolExecutor({
         if (mcpOutput === undefined) throw new Error("No handler registered for " + call.toolName);
         if (automation) onToolActivity?.(null);
         results.push(toolResult(call, mcpOutput));
+        continue;
+      }
+
+      if (!imageInput && call.toolName === "fetchScreen") {
+        results.push(toolResult(call, "The selected model cannot process screenshots."));
         continue;
       }
 
@@ -100,7 +107,13 @@ export function createToolExecutor({
       results.push(result);
       if (data?.type !== "screenshot" || !data.image) continue;
       screenshot?.removeImage();
-      const removeImage = attachScreenshot(transcript, result, data.image, text, browserAI);
+      const removeImage = attachScreenshot(
+        transcript,
+        result,
+        data.image,
+        text,
+        screenshotsAsUserMessages
+      );
       if (automation) {
         const ratio = metadata?.pixelRatio;
         screenshot = {

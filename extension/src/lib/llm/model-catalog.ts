@@ -1,4 +1,12 @@
-import type { ModelConfig, ProviderId, ReasoningEffort } from "@/types";
+import {
+  MODALITIES,
+  type CatalogModel,
+  type Modality,
+  type ModelCapabilities,
+  type ModelConfig,
+  type ProviderId,
+  type ReasoningEffort,
+} from "@/types";
 import { isCloudProvider, PROVIDERS, type CloudProviderId } from "./providers";
 
 const CATALOG_URL = "https://models.dev/api.json";
@@ -6,31 +14,13 @@ const CACHE_KEY = "modelsDevCatalog";
 const REFRESH_INTERVAL = 24 * 60 * 60 * 1000;
 const RETRY_INTERVAL = 60 * 1000;
 
-export type Modality = "text" | "image" | "pdf" | "audio" | "video";
-
-interface ReasoningBudget {
-  min?: number;
-  max?: number;
-}
-
-export interface ModelCapabilities {
-  reasoning: boolean;
-  efforts: ReasoningEffort[];
-  toggle: boolean;
-  budget?: ReasoningBudget;
-  input: Modality[];
-  output: Modality[];
-  limit?: { context: number; input?: number; output: number };
-  toolCall: boolean;
-  structuredOutput: boolean;
-}
-
-export interface CatalogModel extends ModelCapabilities {
-  id: string;
-  name: string;
-}
-
 export type ModelCatalog = Partial<Record<CloudProviderId, CatalogModel[]>>;
+
+export interface ModelCapabilitySources {
+  catalog?: ModelCatalog;
+  customModel?: CatalogModel;
+  browserModel?: ModelCapabilities;
+}
 
 interface CatalogCache {
   catalog: ModelCatalog;
@@ -53,7 +43,7 @@ interface CatalogEntry {
   reasoning?: boolean;
   reasoning_options?: Array<
     | { type: "effort"; values: (ReasoningEffort | null)[] }
-    | ({ type: "budget_tokens" } & ReasoningBudget)
+    | { type: "budget_tokens"; min?: number; max?: number }
     | { type: "toggle" }
   >;
   modalities?: { input: Modality[]; output: Modality[] };
@@ -62,7 +52,6 @@ interface CatalogEntry {
   structured_output?: boolean;
 }
 
-const MODALITIES: readonly Modality[] = ["text", "image", "pdf", "audio", "video"];
 const EFFORTS: readonly ReasoningEffort[] = [
   "none",
   "minimal",
@@ -73,15 +62,6 @@ const EFFORTS: readonly ReasoningEffort[] = [
   "max",
   "default",
 ];
-const BROWSER_MODEL: ModelCapabilities = {
-  reasoning: false,
-  efforts: [],
-  toggle: false,
-  input: ["text", "image"],
-  output: ["text"],
-  toolCall: true,
-  structuredOutput: false,
-};
 
 export function parseModelCatalog(data: unknown): ModelCatalog {
   const providers = data as Partial<
@@ -196,23 +176,20 @@ export function loadModelCatalog(): Promise<CatalogState> {
   return loading;
 }
 
-export function getCatalogModels(catalog: ModelCatalog, provider: ProviderId) {
-  return isCloudProvider(provider) ? (catalog[provider] ?? []) : [];
+export function getCatalogModels(catalog: ModelCatalog | undefined, provider: ProviderId) {
+  return isCloudProvider(provider) ? (catalog?.[provider] ?? []) : [];
 }
 
 export function getModelCapabilities(
-  catalog: ModelCatalog,
-  config: ModelConfig
+  { provider, model }: ModelConfig,
+  { catalog, customModel, browserModel }: ModelCapabilitySources
 ): ModelCapabilities | undefined {
-  if (config.provider === "browser-ai") return BROWSER_MODEL;
-  const modelId = config.model.trim();
-  return getCatalogModels(catalog, config.provider).find(({ id }) => id === modelId);
+  if (provider === "browser-ai") return browserModel;
+  if (provider === "custom") return customModel;
+  return getCatalogModels(catalog, provider).find(({ id }) => id === model.trim());
 }
 
-export async function loadModelCapabilities(
-  config: ModelConfig
-): Promise<ModelCapabilities | undefined> {
-  if (!isCloudProvider(config.provider)) return;
-  const { catalog } = await loadModelCatalog();
-  return getModelCapabilities(catalog, config);
+export function canCallTools(capabilities: ModelCapabilities | undefined): boolean {
+  // Allow tools when the catalog cannot confirm the model's capabilities.
+  return capabilities?.toolCall !== false;
 }

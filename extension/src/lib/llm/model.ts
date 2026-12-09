@@ -1,13 +1,31 @@
 import { createOpenAI } from "@ai-sdk/openai";
+import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createXai } from "@ai-sdk/xai";
 import { createGroq } from "@ai-sdk/groq";
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
-import type { LanguageModel, ModelMessage, UserModelMessage } from "ai";
-import type { ApiKeys, CustomApiConfig, ModelConfig, StageId } from "@/types";
-import { stripBase64Prefix } from "@/lib/helper";
-import { createBrowserAIModel, ensureBrowserAIModelReady } from "./browser-ai";
+import {
+  defaultSettingsMiddleware,
+  wrapLanguageModel,
+  type LanguageModel,
+  type ModelMessage,
+  type UserModelMessage,
+} from "ai";
+import type {
+  ApiKeys,
+  AppSettings,
+  ModelCapabilities,
+  ModelConfig,
+  ProviderId,
+  StageId,
+} from "@/types";
+import { base64ToBytes, stripBase64Prefix } from "@/lib/helper";
+import { createBrowserAIModel, ensureBrowserAIModelReady, loadBrowserAIInfo } from "./browser-ai";
+import { customApiUrlError, parseCustomProviderOptions } from "./custom-api";
+import { canCallTools, getModelCapabilities, loadModelCatalog } from "./model-catalog";
+import { modelReasoningOptions } from "./model-reasoning";
+import { isCloudProvider } from "./providers";
 
 export const DEFAULT_MODELS: Record<StageId, ModelConfig> = {
   base: { provider: "browser-ai", model: "default" },
@@ -27,6 +45,12 @@ export const MODEL_STAGE_LABELS: Record<StageId, string> = {
   step: "Step Model",
 };
 
+const STAGES_REQUIRING_TOOLS: readonly StageId[] = ["base", "computer", "t2", "t3"];
+
+export function supportsModelStage(stage: StageId, capabilities?: ModelCapabilities): boolean {
+  return !STAGES_REQUIRING_TOOLS.includes(stage) || canCallTools(capabilities);
+}
+
 export function getStageConfig(
   models: Partial<Record<StageId, ModelConfig>> | undefined,
   stage: StageId
@@ -34,37 +58,50 @@ export function getStageConfig(
   return models?.[stage] ?? DEFAULT_MODELS[stage];
 }
 
-export async function resolveModel(
+function createModel(
   config: ModelConfig,
-  apiKeys: ApiKeys,
-  customApi?: CustomApiConfig
-): Promise<LanguageModel> {
-  if (config.provider === "browser-ai") {
-    await ensureBrowserAIModelReady();
-    return createBrowserAIModel();
-  }
+  { settings: { customApi }, apiKeys }: AppSettings
+): LanguageModel {
+  if (config.provider === "browser-ai") return createBrowserAIModel();
 
   if (config.provider === "custom") {
-    const baseURL = customApi?.baseUrl?.trim();
-    const model = customApi?.model?.trim();
+    const baseURL = customApi.baseUrl.trim();
+    const modelId = customApi.model.id.trim();
     if (!baseURL) {
       throw new Error("No custom API URL configured. Add it in extension settings.");
     }
-    if (!model) {
+    const urlError = customApiUrlError(baseURL);
+    if (urlError) throw new Error(urlError);
+    if (!modelId) {
       throw new Error("No custom API model configured. Add it in extension settings.");
     }
-    return createOpenAI({
-      apiKey: apiKeys.custom?.trim() || "not-needed",
-      baseURL: baseURL.replace(/\/+$/, ""),
+    const { options, error } = parseCustomProviderOptions(customApi.providerOptions);
+    if (error !== undefined) throw new Error(error);
+
+    const provider = createOpenAICompatible({
       name: "custom",
-    }).chat(model);
+      apiKey: apiKeys.custom?.trim() || undefined,
+      baseURL,
+      includeUsage: true,
+      supportsStructuredOutputs: customApi.model.structuredOutput,
+    });
+    return wrapLanguageModel({
+      model: provider.chatModel(modelId),
+      middleware: defaultSettingsMiddleware({
+        settings: {
+          maxOutputTokens: customApi.model.limit?.output,
+          providerOptions: { custom: options },
+        },
+      }),
+    });
   }
 
-  const key = apiKeys[config.provider];
+  const key = apiKeys[config.provider]?.trim();
   if (!key) {
     throw new Error(`No API key configured for ${config.provider}. Add it in extension settings.`);
   }
   const model = config.model.trim();
+  if (!model) throw new Error("Choose a model in extension settings.");
 
   switch (config.provider) {
     case "openai":
@@ -87,13 +124,65 @@ export async function resolveModel(
   }
 }
 
+export async function loadStageModel(
+  stage: StageId,
+  appSettings: AppSettings,
+  signal?: AbortSignal
+) {
+  signal?.throwIfAborted();
+  const { models, customApi } = appSettings.settings;
+  const config = getStageConfig(models, stage);
+  const { provider } = config;
+  const model = createModel(config, appSettings);
+  let browserAI = provider === "browser-ai" ? await loadBrowserAIInfo() : undefined;
+  if (browserAI && browserAI.status !== "available") {
+    signal?.throwIfAborted();
+    await ensureBrowserAIModelReady();
+    browserAI = await loadBrowserAIInfo();
+  }
+  const catalog = isCloudProvider(provider) ? (await loadModelCatalog()).catalog : undefined;
+  signal?.throwIfAborted();
+  const capabilities = getModelCapabilities(config, {
+    catalog,
+    customModel: customApi.model,
+    browserModel: browserAI?.capabilities,
+  });
+  return {
+    provider,
+    capabilities,
+    options: { model, ...modelReasoningOptions(config, capabilities) },
+  };
+}
+
 export async function prepareModelAttachments(
-  config: ModelConfig,
+  provider: ProviderId,
   apiKeys: ApiKeys,
   messages: ModelMessage[],
   abortSignal: AbortSignal
 ): Promise<ModelMessage[]> {
-  if (config.provider !== "xai" || !apiKeys.xai) return messages;
+  if (provider === "custom" || provider === "browser-ai") {
+    const decoder = new TextDecoder();
+    return messages.map((message) => {
+      if (message.role !== "user" || typeof message.content === "string") return message;
+      return {
+        ...message,
+        content: message.content.map((part) => {
+          if (
+            part.type === "file" &&
+            (part.mediaType === "application/json" ||
+              (provider === "browser-ai" && part.mediaType.startsWith("text/"))) &&
+            typeof part.data === "string" &&
+            part.data.startsWith("data:")
+          ) {
+            // Send these attachments as text content for the provider adapter.
+            return { type: "text", text: decoder.decode(base64ToBytes(part.data)) };
+          }
+          return part;
+        }),
+      };
+    });
+  }
+  if (provider !== "xai" || !apiKeys.xai) return messages;
 
   // xAI accepts non-image attachments as file references. Keep uploads short-lived.
   const files = createXai({ apiKey: apiKeys.xai }).files();

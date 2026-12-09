@@ -1,33 +1,36 @@
 import React, { useState } from "react";
 import { ChevronDown, Info } from "lucide-react";
-import { getStageConfig, MODEL_STAGE_LABELS } from "@/lib/llm/model";
-import {
-  getCatalogModels,
-  getModelCapabilities,
-  type ModelCapabilities,
-} from "@/lib/llm/model-catalog";
+import { getStageConfig, MODEL_STAGE_LABELS, supportsModelStage } from "@/lib/llm/model";
+import { getCatalogModels, getModelCapabilities, type CatalogState } from "@/lib/llm/model-catalog";
 import { getReasoningSelection } from "@/lib/llm/model-reasoning";
-import { useModelCatalog } from "@/lib/llm/use-model-catalog";
+import { isCustomApiReady, MODEL_LIMIT_FIELDS } from "@/lib/llm/custom-api";
 import { getFeatureFlags, isStageEnabled } from "@/lib/features";
-import { getBrowserAIModelLabel, type BrowserAIStatus } from "@/lib/llm/browser-ai";
+import { getBrowserAIModelLabel, type BrowserAIInfo } from "@/lib/llm/browser-ai";
 import {
   BROWSER_AI_PROVIDER,
   CUSTOM_PROVIDER,
   hasApiKey,
   isCloudProvider,
-  isCustomApiReady,
   PROVIDERS,
 } from "@/lib/llm/providers";
 import BrowserAISection from "./browser-ai";
-import type { ApiKeys, ModelConfig, ReasoningEffort, Settings, StageId } from "@/types";
+import type {
+  ApiKeys,
+  ModelCapabilities,
+  ModelConfig,
+  ReasoningEffort,
+  Settings,
+  StageId,
+} from "@/types";
 import { alertInfo, fieldLabel, monoInput, selectInput } from "../styles";
 
 interface ModelsSectionProps {
   settings: Settings;
   setSettings: React.Dispatch<React.SetStateAction<Settings>>;
   apiKeys: ApiKeys;
-  browserAIStatus: BrowserAIStatus;
-  setBrowserAIStatus: (status: BrowserAIStatus) => void;
+  catalogState: CatalogState;
+  browserAI?: BrowserAIInfo;
+  setBrowserAI: (info: BrowserAIInfo) => void;
 }
 
 interface StageConfig {
@@ -43,7 +46,6 @@ interface StageGroup {
 }
 
 const MODEL_PROVIDERS = [BROWSER_AI_PROVIDER, ...PROVIDERS, CUSTOM_PROVIDER];
-const CUSTOM_MODEL_OPTION = "__custom__";
 
 const STAGE_GROUPS: StageGroup[] = [
   {
@@ -53,7 +55,7 @@ const STAGE_GROUPS: StageGroup[] = [
       {
         id: "base",
         description: "Powers chat, page summaries, web search and writing tools.",
-        recommendation: "Use Browser AI or local models for free. For advanced reasoning, switch to cloud models.",
+        recommendation: "Choose Browser AI or local models for free. For advanced reasoning, use cloud models.",
       },
       {
         id: "computer",
@@ -184,23 +186,21 @@ function ReasoningField({
   );
 }
 
-function ModelDetails({ model }: { model: ModelCapabilities }) {
-  const limits = [
-    ["Context", model.limit?.context],
-    ["Max input", model.limit?.input],
-    ["Max output", model.limit?.output],
-  ] as const;
+function ModelDetails({ model, units }: { model: ModelCapabilities; units: string }) {
   return (
     <dl className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-3">
-      {limits.map(
-        ([label, count]) =>
-          count !== undefined && (
-            <div key={label}>
-              <dt className="text-text-muted">{label}</dt>
-              <dd>{count.toLocaleString()} tokens</dd>
-            </div>
-          )
-      )}
+      {MODEL_LIMIT_FIELDS.map(({ key, label }) => {
+        const count = model.limit?.[key];
+        if (count === undefined) return null;
+        return (
+          <div key={key}>
+            <dt className="text-text-muted">{label}</dt>
+            <dd>
+              {count.toLocaleString()} {units}
+            </dd>
+          </div>
+        );
+      })}
       <div>
         <dt className="text-text-muted">Input types</dt>
         <dd className="capitalize">{model.input.join(", ")}</dd>
@@ -224,11 +224,12 @@ const ModelsSection: React.FC<ModelsSectionProps> = ({
   settings,
   setSettings,
   apiKeys,
-  browserAIStatus,
-  setBrowserAIStatus,
+  catalogState: { catalog, status: catalogStatus },
+  browserAI,
+  setBrowserAI,
 }) => {
   const [expandedStages, setExpandedStages] = useState<Partial<Record<StageId, boolean>>>({});
-  const [manualStages, setManualStages] = useState<Partial<Record<StageId, boolean>>>({});
+  const browserAIStatus = browserAI?.status;
   const configuredProviders = MODEL_PROVIDERS.filter(({ id }) => {
     if (id === "browser-ai") {
       return browserAIStatus === "available";
@@ -239,11 +240,10 @@ const ModelsSection: React.FC<ModelsSectionProps> = ({
     return hasApiKey(apiKeys, id);
   });
   const hasCloudProvider = configuredProviders.some(({ id }) => isCloudProvider(id));
-  const { catalog, status: catalogStatus } = useModelCatalog(hasCloudProvider);
   const hasProviders = configuredProviders.length > 0;
   const providerPlaceholder = hasProviders ? "Select a provider" : "No providers configured";
-  const customApiModel = settings.customApi.model.trim();
-  const browserAIModel = getBrowserAIModelLabel();
+  const customModel = settings.customApi.model;
+  const sources = { catalog, customModel, browserModel: browserAI?.capabilities };
 
   const updateStage = (stage: StageId, patch: Partial<ModelConfig>) => {
     setSettings((prev) => {
@@ -258,29 +258,34 @@ const ModelsSection: React.FC<ModelsSectionProps> = ({
     setExpandedStages((prev) => ({ ...prev, [stage]: !prev[stage] }));
   };
 
-  const changeProvider = (stage: StageId, providerId: string) => {
-    const provider = configuredProviders.find(({ id }) => id === providerId)?.id;
-    if (!provider) return;
-
-    let model = getCatalogModels(catalog, provider)[0]?.id ?? "";
-    if (provider === "browser-ai") model = "default";
-    if (provider === "custom") model = customApiModel;
-    setManualStages((prev) => ({ ...prev, [stage]: false }));
-    updateStage(stage, { provider, model });
-  };
-
   const renderStageCard = ({ id, description, recommendation }: StageConfig) => {
     const config = getStageConfig(settings.models, id);
+    const isExpanded = expandedStages[id] ?? false;
+    const providers = isExpanded
+      ? configuredProviders.map((provider) => {
+        if (provider.id === "browser-ai")
+          return { ...provider, modelId: "default", needsTools: false };
+        if (provider.id === "custom") {
+          const needsTools = !supportsModelStage(id, customModel);
+          return { ...provider, modelId: needsTools ? "" : customModel.id.trim(), needsTools };
+        }
+        const models = getCatalogModels(catalog, provider.id);
+        const firstModel = models.find((model) => supportsModelStage(id, model));
+        return {
+          ...provider,
+          modelId: firstModel?.id,
+          needsTools: models.length > 0 && !firstModel,
+        };
+      })
+      : [];
     const provider = configuredProviders.find(({ id }) => id === config.provider);
     const cloudProvider = provider && isCloudProvider(provider.id);
     const models = getCatalogModels(catalog, config.provider);
-    const model = provider && getModelCapabilities(catalog, config);
-    const manualModel =
-      cloudProvider && (manualStages[id] || !models.some(({ id }) => id === config.model));
-    const isExpanded = expandedStages[id] ?? false;
-    let modelPreview = config.model;
-    if (provider?.id === "browser-ai") modelPreview = browserAIModel;
-    if (provider?.id === "custom") modelPreview = customApiModel;
+    const model = isExpanded && provider ? getModelCapabilities(config, sources) : undefined;
+    const modelId = config.model.trim();
+    let modelPreview = modelId;
+    if (provider?.id === "browser-ai") modelPreview = getBrowserAIModelLabel();
+    if (provider?.id === "custom") modelPreview = customModel.id.trim();
 
     return (
       <div
@@ -327,17 +332,23 @@ const ModelsSection: React.FC<ModelsSectionProps> = ({
                     id={`${id}-provider`}
                     className={`${selectInput} disabled:cursor-not-allowed`}
                     value={provider?.id ?? ""}
-                    disabled={!hasProviders}
-                    onChange={(event) => changeProvider(id, event.target.value)}
+                    disabled={!providers.some(({ modelId }) => modelId)}
+                    onChange={(event) => {
+                      const selected = providers.find(({ id }) => id === event.target.value);
+                      if (selected?.modelId) {
+                        updateStage(id, { provider: selected.id, model: selected.modelId });
+                      }
+                    }}
                   >
                     {!provider && (
                       <option value="" disabled>
                         {providerPlaceholder}
                       </option>
                     )}
-                    {configuredProviders.map((provider) => (
-                      <option key={provider.id} value={provider.id}>
-                        {provider.label}
+                    {providers.map(({ id, label, modelId, needsTools }) => (
+                      <option key={id} value={id} disabled={!modelId}>
+                        {label}
+                        {needsTools ? " (tool calling required)" : ""}
                       </option>
                     ))}
                   </select>
@@ -356,21 +367,25 @@ const ModelsSection: React.FC<ModelsSectionProps> = ({
                   <div className="relative">
                     <select
                       id={`${id}-model`}
-                      className={selectInput}
-                      value={manualModel ? CUSTOM_MODEL_OPTION : config.model}
-                      onChange={(e) => {
-                        const value = e.target.value;
-                        const manual = value === CUSTOM_MODEL_OPTION;
-                        setManualStages((prev) => ({ ...prev, [id]: manual }));
-                        if (!manual) updateStage(id, { model: value });
-                      }}
+                      className={`${selectInput} disabled:cursor-not-allowed`}
+                      value={model ? modelId : ""}
+                      disabled={models.length === 0}
+                      onChange={(event) => updateStage(id, { model: event.target.value })}
                     >
-                      {models.map(({ id, name }) => (
-                        <option key={id} value={id}>
-                          {name === id ? id : `${name} (${id})`}
+                      {!model && (
+                        <option value="" disabled>
+                          Select a model
+                        </option>
+                      )}
+                      {models.map((model) => (
+                        <option
+                          key={model.id}
+                          value={model.id}
+                          disabled={!supportsModelStage(id, model)}
+                        >
+                          {model.name === model.id ? model.id : `${model.name} (${model.id})`}
                         </option>
                       ))}
-                      <option value={CUSTOM_MODEL_OPTION}>Custom model ID…</option>
                     </select>
                     <ChevronDown
                       size={16}
@@ -383,40 +398,29 @@ const ModelsSection: React.FC<ModelsSectionProps> = ({
               {provider && !cloudProvider && (
                 <div className="flex min-w-0 flex-col gap-2">
                   <span className={fieldLabel}>Model</span>
-                  <input
-                    className={monoInput}
-                    type="text"
-                    value={modelPreview}
-                    disabled
-                  />
+                  <p className={monoInput}>{modelPreview}</p>
                 </div>
               )}
             </div>
 
-            {manualModel && (
-              <div className="flex min-w-0 flex-col gap-2">
-                <label htmlFor={`${id}-custom`} className={fieldLabel}>
-                  Custom model ID
-                </label>
-                <input
-                  id={`${id}-custom`}
-                  className={monoInput}
-                  type="text"
-                  placeholder="e.g. my-provider/my-model"
-                  value={config.model}
-                  onChange={(e) => updateStage(id, { model: e.target.value })}
-                />
-              </div>
+            {!supportsModelStage(id, model) && (
+              <p className="text-xs text-text-muted">
+                Choose a model with tool calling support for this stage.
+              </p>
             )}
-
             <ReasoningField
-              key={`${config.provider}/${config.model}`}
+              key={`${config.provider}/${modelPreview}`}
               stage={id}
               model={model}
               selection={config.reasoning}
               onChange={(reasoning) => updateStage(id, { reasoning })}
             />
-            {model && <ModelDetails model={model} />}
+            {model && (
+              <ModelDetails
+                model={model}
+                units={config.provider === "browser-ai" ? "context units" : "tokens"}
+              />
+            )}
           </div>
         )}
       </div>
@@ -431,17 +435,17 @@ const ModelsSection: React.FC<ModelsSectionProps> = ({
 
   return (
     <>
-      <BrowserAISection status={browserAIStatus} setStatus={setBrowserAIStatus} />
+      <BrowserAISection status={browserAIStatus} setBrowserAI={setBrowserAI} />
       {hasCloudProvider && catalogStatus !== "ready" && (
         <p className="mb-4 text-xs text-text-muted" role="status">
           {catalogStatus === "loading"
             ? "Loading the model catalog…"
             : catalogStatus === "cached"
               ? "Using the saved model catalog."
-              : "The model catalog is unavailable. You can enter a model ID manually."}
+              : "The model catalog is unavailable. Try again later."}
         </p>
       )}
-      {!hasProviders && (
+      {!hasProviders && browserAIStatus && (
         <p className={`${alertInfo} mb-6`}>
           <Info size={15} />
           <span>Add an API key or configure a Custom API to choose a model.</span>

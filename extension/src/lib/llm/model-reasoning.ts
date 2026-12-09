@@ -1,6 +1,5 @@
 import type { streamText } from "ai";
-import type { ModelConfig } from "@/types";
-import type { ModelCapabilities } from "./model-catalog";
+import type { ModelCapabilities, ModelConfig } from "@/types";
 
 type ReasoningOptions = Pick<Parameters<typeof streamText>[0], "reasoning" | "providerOptions">;
 
@@ -38,6 +37,8 @@ export function modelReasoningOptions(
       : undefined;
 
   switch (config.provider) {
+    case "custom":
+      return effort ? { providerOptions: { custom: { reasoningEffort: effort } } } : {};
     case "openai":
       return {
         providerOptions: {

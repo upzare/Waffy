@@ -61,13 +61,15 @@ export const MODES: Record<StreamMode, ModeConfig> = {
 
 export function resolveBuiltInTools(
   { tools, toolFeatures }: ModeConfig,
-  flags: FeatureFlags
+  flags: FeatureFlags,
+  imageInput: boolean
 ): ToolSet {
-  if (!toolFeatures) return tools;
+  if (!toolFeatures && imageInput) return tools;
 
   return Object.fromEntries(
     Object.entries(tools).filter(([name]) => {
-      const flag = toolFeatures[name];
+      if (!imageInput && name === "captureScreenshot") return false;
+      const flag = toolFeatures?.[name];
       return !flag || flags[flag];
     })
   );

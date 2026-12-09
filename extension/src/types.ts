@@ -137,9 +137,30 @@ export interface ParticlesProps {
   refresh?: boolean;
 }
 
+export const MODALITIES = ["text", "image", "pdf", "audio", "video"] as const;
+export type Modality = (typeof MODALITIES)[number];
+
+export interface ModelCapabilities {
+  input: Modality[];
+  output: Modality[];
+  limit?: { context?: number; input?: number; output?: number };
+  reasoning: boolean;
+  efforts: ReasoningEffort[];
+  toggle: boolean;
+  budget?: { min?: number; max?: number };
+  toolCall: boolean;
+  structuredOutput: boolean;
+}
+
+export interface CatalogModel extends ModelCapabilities {
+  id: string;
+  name: string;
+}
+
 export interface CustomApiConfig {
   baseUrl: string;
-  model: string;
+  model: CatalogModel;
+  providerOptions: string;
 }
 
 export interface Settings {
@@ -152,10 +173,7 @@ export interface Settings {
   customApi: CustomApiConfig;
 }
 
-export type FeatureFlags = Pick<
-  Settings,
-  "featureSearch" | "featureAutomation" | "featureMemory"
->;
+export type FeatureFlags = Pick<Settings, "featureSearch" | "featureAutomation" | "featureMemory">;
 
 export type ProviderId =
   "openai" | "anthropic" | "google" | "xai" | "groq" | "openrouter" | "browser-ai" | "custom";

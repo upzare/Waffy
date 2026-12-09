@@ -6,10 +6,11 @@ import {
   type ComputerSettingsChange,
 } from "./computer/config";
 import { DEFAULT_MODELS } from "./llm/model";
+import { DEFAULT_CUSTOM_API, readCustomApi } from "./llm/custom-api";
 import { DEFAULT_FEATURES } from "./features";
 import { applySettingsMigrations, type StoredSettings } from "./migrations";
 import { withSettingsLock } from "./settings-lock";
-import type { ApiKeys, AppSettings, CustomApiConfig, Settings, StageId } from "@/types";
+import type { ApiKeys, AppSettings, Settings, StageId } from "@/types";
 
 export const POSTHOG_DISTINCT_ID_KEY = "ph_distinctId";
 
@@ -36,17 +37,12 @@ export const DEFAULT_PINNED_PROMPTS = [
   "Summarize this page contents",
 ];
 
-export const DEFAULT_CUSTOM_API: CustomApiConfig = {
-  baseUrl: "",
-  model: "",
-};
-
 export const DEFAULT_SETTINGS: Settings = {
   ...DEFAULT_FEATURES,
   analytics: true,
   pinnedPrompts: [...DEFAULT_PINNED_PROMPTS],
   models: { ...DEFAULT_MODELS },
-  customApi: { ...DEFAULT_CUSTOM_API },
+  customApi: DEFAULT_CUSTOM_API,
 };
 
 const defaultApiKeys: ApiKeys = {};
@@ -79,7 +75,8 @@ export function parseAppSettings(storage: Record<string, unknown>): AppSettings 
   );
   const models = { ...DEFAULT_MODELS };
   for (const stage of Object.keys(models) as StageId[]) {
-    models[stage] = storedSettings.models?.[stage] ?? models[stage];
+    const config = storedSettings.models?.[stage];
+    if (typeof config?.model === "string") models[stage] = config;
   }
   const settings: Settings = {
     ...DEFAULT_SETTINGS,
@@ -88,10 +85,7 @@ export function parseAppSettings(storage: Record<string, unknown>): AppSettings 
       ? storedSettings.pinnedPrompts
       : DEFAULT_SETTINGS.pinnedPrompts,
     models,
-    customApi: {
-      ...DEFAULT_CUSTOM_API,
-      ...(storedSettings.customApi ?? {}),
-    },
+    customApi: readCustomApi(storedSettings.customApi),
   };
   return {
     settings,
