@@ -30,13 +30,14 @@ function attachScreenshot(
 ): () => void {
   if (asUserMessage) {
     // These adapters accept images in user messages and serialize tool results as text.
-    const index = transcript.length;
-    transcript.push({
+    const message: ModelMessage = {
       role: "user",
       content: [{ type: "file", mediaType: "image/jpeg", data: image }],
-    });
+    };
+    transcript.push(message);
     return () => {
-      transcript.splice(index, 1);
+      const index = transcript.indexOf(message);
+      if (index >= 0) transcript.splice(index, 1);
     };
   }
   const textOutput = result.output;
