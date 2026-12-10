@@ -45,6 +45,7 @@ export interface InputContainerProps {
   textareaRef: React.RefObject<HTMLTextAreaElement | null>;
   fileInputRef: React.RefObject<HTMLInputElement | null>;
   message: string;
+  selectedText: string;
   files: File[];
   acceptedFileTypes: readonly string[];
   inputResetKey: number;
@@ -52,6 +53,7 @@ export interface InputContainerProps {
   skills: SkillSummary[];
   setMessage: React.Dispatch<React.SetStateAction<string>>;
   setFiles: React.Dispatch<React.SetStateAction<File[]>>;
+  onDiscardSelection: () => void;
   onSendMessage: () => Promise<void>;
   onStopGeneration: () => void;
 }
@@ -103,6 +105,7 @@ export interface Message {
       reasoning?: string[];
       output?: string;
     };
+    selectedText?: string;
     pageSources?: string;
     commandOffset?: number;
     literalOffsets?: number[];

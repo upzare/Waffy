@@ -1,7 +1,45 @@
 import type { FilePart, ModelMessage, TextPart } from "ai";
 import type { FileFormat, Message, StoredSkill } from "@/types";
-import { buildPageTaggedPrompt, parsePageSources } from "@/panel/utils/page-mentions";
-import { storedCommandOffset } from "@/panel/utils/slash-commands";
+import { escapeXml } from "@/lib/utils";
+import { parsePageSources } from "@/panel/utils/page-mentions";
+import { skillMentionSpan } from "@/panel/utils/skill-mentions";
+import { findSlashCommand, storedCommandOffset } from "@/panel/utils/slash-commands";
+
+export function buildUserMessagePrompt(message: Message, reply?: Message) {
+  const { text, selectedText, pageSources, skill } = message.content;
+  const prompt = text?.prompt ?? "";
+  const commandOffset = storedCommandOffset(message, reply);
+  const controls = [findSlashCommand(prompt, commandOffset), skillMentionSpan(prompt, skill)]
+    .filter((span) => span !== undefined)
+    .sort((a, b) => b.start - a.start);
+
+  let userMessage = prompt;
+  for (const { start, end } of controls) {
+    const before = userMessage.slice(0, start);
+    const after = userMessage.slice(end);
+    userMessage = before.trim()
+      ? before + after.replace(/^ /, "")
+      : after.replace(/^(?:\r?\n| )/, "");
+  }
+
+  const context: string[] = [];
+  if (selectedText) context.push(`<selected_text>\n${escapeXml(selectedText)}\n</selected_text>`);
+
+  const sources: string[] = [];
+  const seen = new Set<number>();
+  for (const page of parsePageSources(pageSources)) {
+    if (seen.has(page.tabId)) continue;
+    seen.add(page.tabId);
+    sources.push(
+      `<page mention="${escapeXml(page.mention)}" title="${escapeXml(page.title)}" url="${escapeXml(page.url)}">\n${escapeXml(page.content)}\n</page>`
+    );
+  }
+  if (sources.length) context.push(`<page_sources>\n${sources.join("\n")}\n</page_sources>`);
+
+  return context.length
+    ? [`<user_message>\n${escapeXml(userMessage)}\n</user_message>`, ...context].join("\n")
+    : userMessage;
+}
 
 function messageContent(text: string, files?: FileFormat[]): (TextPart | FilePart)[] {
   const content: (TextPart | FilePart)[] = [];
@@ -58,15 +96,12 @@ export function buildConversationMessages(
 ): ModelMessage[] {
   const messages: ModelMessage[] = [];
   for (const [index, message] of conversation.entries()) {
-    const { text, files, pageSources, skill } = message.content;
+    const { text, files } = message.content;
     if (message.id.startsWith("user-")) {
-      const taggedPrompt = buildPageTaggedPrompt(
-        text?.prompt ?? "",
-        parsePageSources(pageSources),
-        storedCommandOffset(message, conversation[index + 1]),
-        skill
+      const content = messageContent(
+        buildUserMessagePrompt(message, conversation[index + 1]),
+        files
       );
-      const content = messageContent(taggedPrompt, files);
       if (content.length) messages.push({ role: "user", content });
     } else if (message.id.startsWith("assistant-")) {
       const content = messageContent(assistantHistory(text), files);

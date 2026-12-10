@@ -11,9 +11,9 @@ import {
   startSession,
   stopSession,
 } from "./background/automation";
-import { createContextMenus, registerContextMenuListeners } from "./background/context-menu";
 import { fetchWebPage } from "./background/fetch";
 import { captureVisibleTab, getPageContent, getPageInfo } from "./background/page";
+import { registerPanelActionListeners } from "./background/panel-actions";
 import { capture } from "./background/capture";
 import { fetchWebSearch } from "./background/search";
 import { getToolsOverlayState, registerToolsOverlayListeners } from "./background/tools-overlay";
@@ -71,16 +71,16 @@ void restrictLocalStorageAccess().catch(() =>
   console.error("Could not restrict extension storage access.")
 );
 registerAutomationListeners();
-registerContextMenuListeners();
+registerPanelActionListeners();
 registerToolsOverlayListeners();
 registerComputerListeners();
 
-// Browser.storage.onChanged.addListener((changes, area) => {
-//   if (area === "local" && (changes.settings || changes[POSTHOG_DISTINCT_ID_KEY])) {
-//     void syncUninstallFeedbackUrl();
-//   }
-// });
-// void syncUninstallFeedbackUrl();
+Browser.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && (changes.settings || changes[POSTHOG_DISTINCT_ID_KEY])) {
+    void syncUninstallFeedbackUrl();
+  }
+});
+void syncUninstallFeedbackUrl();
 
 Browser.runtime.onMessage.addListener((request: any, sender: Runtime.MessageSender) => {
   switch (request.action) {
@@ -124,7 +124,6 @@ Browser.runtime.onMessage.addListener((request: any, sender: Runtime.MessageSend
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
 
 Browser.runtime.onInstalled.addListener(async (details) => {
-  createContextMenus();
   try {
     await Promise.all([initClient(), initSettings(), loadComputer()]);
     if (details.reason === "install") {

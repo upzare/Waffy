@@ -28,6 +28,7 @@ const getBasePrompt: PromptBuilder = (flags, hasMcpTools, imageInput = true) => 
   ].filter((line): line is string => Boolean(line));
 
   const routes = [
+    "Question about a highlighted excerpt in `<selected_text>` → use the excerpt. Read the page if the question needs more context.",
     'Page text (summarize, explain, quote, extract, Q&A about "this page") → call `getPageContent` immediately.' +
       (imageInput
         ? " If the Markdown is too thin to answer from, call `captureScreenshot` and use both results."

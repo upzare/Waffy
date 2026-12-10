@@ -7,6 +7,11 @@ declare module "*.css?raw" {
   export default css;
 }
 
+declare module "*.svg?raw" {
+  const svg: string;
+  export default svg;
+}
+
 declare module "*.woff2?bytes" {
   const bytes: Uint8Array<ArrayBuffer>;
   export default bytes;

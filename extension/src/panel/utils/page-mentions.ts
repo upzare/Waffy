@@ -1,6 +1,7 @@
 import type { Tabs } from "webextension-polyfill";
 import Browser from "webextension-polyfill";
 import { ACTIONS, isInaccessiblePage } from "@/lib/helper";
+import { escapeXml } from "@/lib/utils";
 import type { PageSource, SkillMention } from "@/types";
 import { findSlashCommand, SLASH_MARKUP_PATTERN } from "./slash-commands";
 import { SKILL_MARKUP_PATTERN, skillMentionSpan } from "./skill-mentions";
@@ -276,55 +277,6 @@ export function parsePageSources(value?: string): PageSource[] {
   } catch {
     return [];
   }
-}
-
-function escapeXml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
-export function buildPageTaggedPrompt(
-  prompt: string,
-  pages: PageSource[],
-  commandOffset?: number,
-  skill?: SkillMention
-): string {
-  const controls = [findSlashCommand(prompt, commandOffset), skillMentionSpan(prompt, skill)]
-    .filter((span) => span !== undefined)
-    .sort((a, b) => b.start - a.start);
-
-  let userMessage = prompt;
-  for (const { start, end } of controls) {
-    const before = userMessage.slice(0, start);
-    const after = userMessage.slice(end);
-    userMessage = before.trim() ? before + after.replace(/^ /, "") : after.replace(/^(?:\r?\n| )/, "");
-  }
-  if (pages.length === 0) return userMessage;
-
-  const seen = new Set<number>();
-  const uniquePages: PageSource[] = [];
-  for (const page of pages) {
-    if (seen.has(page.tabId)) continue;
-    seen.add(page.tabId);
-    uniquePages.push(page);
-  }
-
-  const sources = uniquePages
-    .map(
-      (page) =>
-        `<page mention="${escapeXml(page.mention)}" title="${escapeXml(page.title)}" url="${escapeXml(page.url)}">\n${escapeXml(page.content)}\n</page>`
-    )
-    .join("\n");
-
-  return `<user_message>
-${escapeXml(userMessage)}
-</user_message>
-<page_sources>
-${sources}
-</page_sources>`;
 }
 
 /** Wrap composer chips as Streamdown mention tags so the rest of the prompt renders as Markdown. */
