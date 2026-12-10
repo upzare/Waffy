@@ -33,9 +33,8 @@ const MIN_PINNED_PROMPTS = 2;
 const MAX_PINNED_PROMPTS = 4;
 
 const FEATURE_TOGGLES: { key: keyof FeatureFlags; label: string }[] = [
-  { key: "featureSearch", label: "Search Mode" },
-  { key: "featureResearch", label: "Research Mode" },
-  { key: "featureAutomation", label: "Automation Mode" },
+  { key: "featureSearch", label: "Web Search" },
+  { key: "featureAutomation", label: "Browser Automation" },
 ];
 
 const GeneralSection: React.FC<GeneralSectionProps> = ({
@@ -112,9 +111,7 @@ const GeneralSection: React.FC<GeneralSectionProps> = ({
       <div className={panel}>
         <div className="mb-4">
           <h3 className={panelTitle}>Features</h3>
-          <p className={panelSubtitle}>
-            Select which all assistant modes are available in the extension.
-          </p>
+          <p className={panelSubtitle}>Enable web search and browser automation.</p>
         </div>
 
         <div className="flex flex-col divide-y divide-white/10 overflow-hidden rounded-xl border border-white/10 bg-black/40">

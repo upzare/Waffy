@@ -1,9 +1,8 @@
 import { generateText, stepCountIs } from "ai";
 import { createBrowserAISessionHooks } from "./browser-ai";
 import { PROMPTS } from "./prompts";
-import { getStageConfig, resolveModel } from "./model";
-import { loadModelCapabilities } from "./model-catalog";
-import { modelReasoningOptions } from "./model-reasoning";
+import { loadStageModel } from "./model";
+import { canCallTools } from "./model-catalog";
 import { MEMORY_TOOLS } from "./tools/memory";
 import { getFeatureFlags } from "@/lib/features";
 import type { WritingPrompt } from "@/lib/writing";
@@ -16,14 +15,11 @@ export async function generateStageText(
   appSettings: AppSettings,
   signal?: AbortSignal
 ): Promise<string> {
-  const config = getStageConfig(appSettings.settings.models, stageId);
-  const model = await resolveModel(config, appSettings.apiKeys, appSettings.settings.customApi);
-  const capabilities = await loadModelCapabilities(config);
+  const { options } = await loadStageModel(stageId, appSettings, signal);
   const lifetime = new AbortController();
   try {
     const { text } = await generateText({
-      model,
-      ...modelReasoningOptions(config, capabilities),
+      ...options,
       instructions: PROMPTS[promptId](getFeatureFlags(appSettings.settings)),
       prompt,
       abortSignal: signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal,
@@ -48,14 +44,15 @@ export async function generateWritingText(
   appSettings: AppSettings,
   abortSignal: AbortSignal
 ): Promise<string> {
-  abortSignal.throwIfAborted();
-  const config = getStageConfig(appSettings.settings.models, "base");
-  const model = await resolveModel(config, appSettings.apiKeys, appSettings.settings.customApi);
-  const capabilities = await loadModelCapabilities(config);
-  abortSignal.throwIfAborted();
+  const { provider, capabilities, options } = await loadStageModel(
+    "base",
+    appSettings,
+    abortSignal
+  );
 
-  const memoryEnabled = getFeatureFlags(appSettings.settings).featureMemory;
-  const sessions = config.provider === "browser-ai" ? createBrowserAISessionHooks() : undefined;
+  const memoryEnabled =
+    getFeatureFlags(appSettings.settings).featureMemory && canCallTools(capabilities);
+  const sessions = provider === "browser-ai" ? createBrowserAISessionHooks() : undefined;
   const hasSource = Boolean(text);
   const instructions = [
     hasSource
@@ -77,8 +74,7 @@ export async function generateWritingText(
 
   try {
     const result = await generateText({
-      model,
-      ...modelReasoningOptions(config, capabilities),
+      ...options,
       instructions,
       prompt: JSON.stringify({ instruction, sourceText: text }),
       abortSignal,

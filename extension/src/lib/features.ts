@@ -2,35 +2,27 @@ import type { FeatureFlags, MessageMode, Settings, StageId } from "@/types";
 
 export const DEFAULT_FEATURES: FeatureFlags = {
   featureSearch: true,
-  featureResearch: true,
-  featureAutomation: false,
+  featureAutomation: true,
   featureMemory: true,
 };
 
 /** Model stages owned by an optional feature. Stages left out are always active. */
 const FEATURE_STAGES: Partial<Record<keyof FeatureFlags, StageId[]>> = {
-  featureSearch: ["search"],
-  featureResearch: ["research"],
   featureAutomation: ["t1", "t2", "t3", "step"],
 };
 
 /** Message modes that require a feature flag. `base` is always available. */
 const MODE_FLAGS: Partial<Record<MessageMode, keyof FeatureFlags>> = {
-  search: "featureSearch",
-  research: "featureResearch",
   automate: "featureAutomation",
 };
 
 export const MODE_LABELS: Partial<Record<MessageMode, string>> = {
-  search: "Search",
-  research: "Research",
   automate: "Automation",
   computer: "Computer",
 };
 
 export const getFeatureFlags = (settings: Settings): FeatureFlags => ({
   featureSearch: settings.featureSearch ?? DEFAULT_FEATURES.featureSearch,
-  featureResearch: settings.featureResearch ?? DEFAULT_FEATURES.featureResearch,
   featureAutomation: settings.featureAutomation ?? DEFAULT_FEATURES.featureAutomation,
   featureMemory: settings.featureMemory ?? DEFAULT_FEATURES.featureMemory,
 });

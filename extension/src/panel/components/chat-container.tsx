@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import toast from "react-hot-toast";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowDown, Copy, File, Repeat, Undo2 } from "lucide-react";
@@ -115,6 +116,7 @@ const ChatContainer: React.FC<ChatContainerProps> = ({
   onRevertMessage,
 }) => {
   const interrupted = streaming === "interrupted";
+  const [today, setToday] = useState(() => new Date().toDateString());
   const sticky = useStickyScroll({
     conversationId,
     messages,
@@ -132,6 +134,19 @@ const ChatContainer: React.FC<ChatContainerProps> = ({
     gap: MESSAGE_GAP_PX,
     getItemKey: (index) => messages[index]?.id ?? index,
   });
+
+  useEffect(() => {
+    let timer: number;
+    const refreshDate = () => {
+      const now = new Date();
+      setToday(now.toDateString());
+      const midnight = new Date(now);
+      midnight.setHours(24, 0, 0, 0);
+      timer = window.setTimeout(refreshDate, midnight.getTime() - now.getTime());
+    };
+    refreshDate();
+    return () => window.clearTimeout(timer);
+  }, []);
 
   const handleFileClick = async (file: FileFormat) => {
     try {
@@ -247,7 +262,10 @@ const ChatContainer: React.FC<ChatContainerProps> = ({
                               isExecuting={isStreamingMessage && streaming === "execution"}
                               isOutput={isStreamingMessage && streaming === "output"}
                               taskStatus={msg.content.taskStatus}
-                              aborted={isStreamingMessage ? interrupted : msg.aborted}
+                              aborted={isStreamingMessage && msg.endedAt === undefined ? interrupted : msg.aborted}
+                              startedAt={msg.startedAt}
+                              endedAt={msg.endedAt}
+                              today={today}
                               toolActivityText={
                                 isStreamingMessage && !interrupted ? toolActivityText : null
                               }

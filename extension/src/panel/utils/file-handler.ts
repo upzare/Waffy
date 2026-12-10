@@ -1,15 +1,22 @@
 import { base64ToBytes, bytesToBase64 } from "@/lib/helper";
 import { getStageConfig } from "@/lib/llm/model";
-import { getModelCapabilities, type Modality, type ModelCatalog } from "@/lib/llm/model-catalog";
-import type { FileFormat, MessageMode, Settings, StageId } from "@/types";
+import { getModelCapabilities, type ModelCatalog } from "@/lib/llm/model-catalog";
+import type {
+  FileFormat,
+  MessageMode,
+  Modality,
+  ModelCapabilities,
+  Settings,
+  StageId,
+} from "@/types";
 
 const MAX_UPLOAD_SIZE = 5 * 1024 * 1024;
-const DEFAULT_MODALITIES: Modality[] = ["text", "image", "pdf"];
+const DEFAULT_MODALITIES: Modality[] = ["text", "image"];
 const MIME_TYPES = {
   text: ["text/plain", "text/markdown", "text/csv", "application/json"],
   image: ["image/jpeg", "image/png", "image/gif", "image/webp"],
   pdf: ["application/pdf"],
-  audio: ["audio/mpeg", "audio/wav", "audio/mp4", "audio/webm", "audio/ogg", "audio/flac"],
+  audio: ["audio/mpeg", "audio/wav"],
   video: ["video/mp4", "video/webm", "video/quicktime", "video/mpeg"],
 } satisfies Record<Modality, string[]>;
 
@@ -26,10 +33,6 @@ const MIME_BY_EXTENSION: Record<string, string> = {
   pdf: "application/pdf",
   mp3: "audio/mpeg",
   wav: "audio/wav",
-  m4a: "audio/mp4",
-  oga: "audio/ogg",
-  ogg: "audio/ogg",
-  flac: "audio/flac",
   mp4: "video/mp4",
   webm: "video/webm",
   mov: "video/quicktime",
@@ -38,12 +41,16 @@ const MIME_BY_EXTENSION: Record<string, string> = {
 
 export function getPromptFileTypes(
   mode: MessageMode,
-  models: Settings["models"] | undefined,
-  catalog: ModelCatalog
+  settings: Settings | undefined,
+  catalog: ModelCatalog | undefined,
+  browserModel?: ModelCapabilities
 ): string[] {
+  const sources = { catalog, customModel: settings?.customApi.model, browserModel };
   const fileTypes = (stage: StageId) => {
-    const model = getModelCapabilities(catalog, getStageConfig(models, stage));
-    return (model?.input ?? DEFAULT_MODALITIES).flatMap((modality) => MIME_TYPES[modality]);
+    const config = getStageConfig(settings?.models, stage);
+    const model = getModelCapabilities(config, sources);
+    const input = model?.input ?? (config.provider === "browser-ai" ? [] : DEFAULT_MODALITIES);
+    return input.flatMap((modality) => MIME_TYPES[modality]);
   };
   if (mode !== "automate") return fileTypes(mode);
 
@@ -53,9 +60,8 @@ export function getPromptFileTypes(
 }
 
 function attachmentMimeType(type: string, name: string): string {
+  if (type === "audio/mp3") return "audio/mpeg";
   if (type === "audio/x-wav") return "audio/wav";
-  if (type === "audio/x-m4a") return "audio/mp4";
-  if (type === "audio/x-flac") return "audio/flac";
   if (type && type !== "application/octet-stream") return type;
   const dot = name.lastIndexOf(".");
   const extension = dot === -1 ? "" : name.slice(dot + 1).toLowerCase();
@@ -63,8 +69,7 @@ function attachmentMimeType(type: string, name: string): string {
 }
 
 type AttachmentInfo =
-  | Pick<File, "name" | "size" | "type">
-  | Pick<FileFormat["payload"], "name" | "size" | "mimeType">;
+  Pick<File, "name" | "size" | "type"> | Pick<FileFormat["payload"], "name" | "size" | "mimeType">;
 
 export function attachmentError(file: AttachmentInfo, acceptedFileTypes: readonly string[]) {
   const type = "mimeType" in file ? file.mimeType : file.type;

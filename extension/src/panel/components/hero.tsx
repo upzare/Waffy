@@ -1,5 +1,5 @@
 import PinnedPromptButton from "./pinned-prompt-button";
-import { BookOpen, Bot, Globe, MessageSquare } from "lucide-react";
+import { Bot, Globe, MessageSquare, Monitor } from "lucide-react";
 import type { HeroProps } from "../../types";
 
 const Hero: React.FC<HeroProps> = ({ hidden, pinnedPrompts, onPromptClick }) => {
@@ -24,9 +24,9 @@ const Hero: React.FC<HeroProps> = ({ hidden, pinnedPrompts, onPromptClick }) => 
 
           <div className="group flex flex-col items-center gap-2">
             <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-white/10 bg-white/5 backdrop-blur-sm transition-all duration-300 ease-in-out group-hover:-translate-y-0.5 group-hover:bg-white/10">
-              <BookOpen className="h-6 w-6 stroke-white" />
+              <MessageSquare className="h-6 w-6 stroke-white" />
             </div>
-            <div className="text-sm text-white/70">Research</div>
+            <div className="text-sm text-white/70">Chat</div>
           </div>
 
           <div className="group flex flex-col items-center gap-2">
@@ -38,9 +38,9 @@ const Hero: React.FC<HeroProps> = ({ hidden, pinnedPrompts, onPromptClick }) => 
 
           <div className="group flex flex-col items-center gap-2">
             <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-white/10 bg-white/5 backdrop-blur-sm transition-all duration-300 ease-in-out group-hover:-translate-y-0.5 group-hover:bg-white/10">
-              <MessageSquare className="h-6 w-6 stroke-white" />
+              <Monitor className="h-6 w-6 stroke-white" />
             </div>
-            <div className="text-sm text-white/70">Chat</div>
+            <div className="text-sm text-white/70">Computer</div>
           </div>
         </div>
       </div>

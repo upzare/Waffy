@@ -17,8 +17,9 @@ import {
   getBrowserAIStatus,
   type BrowserAIStatus,
 } from "@/lib/llm/browser-ai";
-import { DEFAULT_MODELS } from "@/lib/llm/model";
-import { getCatalogModels, type CatalogModel, type CatalogState } from "@/lib/llm/model-catalog";
+import { customApiModelError, customApiUrlError, DEFAULT_CUSTOM_API } from "@/lib/llm/custom-api";
+import { DEFAULT_MODELS, supportsModelStage } from "@/lib/llm/model";
+import { getCatalogModels, type CatalogState } from "@/lib/llm/model-catalog";
 import { useModelCatalog } from "@/lib/llm/use-model-catalog";
 import {
   BROWSER_AI_PROVIDER,
@@ -40,11 +41,21 @@ import { useComputerLimits, useComputerRecord } from "@/lib/computer/hooks";
 import { computerSettingsUrl } from "@/lib/computer/protocol";
 import { errorMessage } from "@/lib/errors";
 import { ComputeFields, ComputerCard, NetworkFields } from "@/settings/components/computer-fields";
-import type { ApiKeys, ModelConfig, ProviderId, Settings, StageId } from "@/types";
+import { CustomApiModelFields } from "@/settings/components/custom-api";
+import type {
+  ApiKeys,
+  CatalogModel,
+  CustomApiConfig,
+  ModelConfig,
+  ProviderId,
+  Settings,
+  StageId,
+} from "@/types";
 import FeatureStory from "./feature-story";
 import { initAnalytics } from "@/lib/posthog";
 
 const STEPS = ["Welcome", "Provider", "Connect", "Model", "Computer", "Finish"] as const;
+const modelStep = STEPS.indexOf("Model");
 const computerStep = STEPS.indexOf("Computer");
 const finishStep = STEPS.indexOf("Finish");
 
@@ -82,17 +93,12 @@ const FEATURE_TOGGLES: {
 }[] = [
     {
       key: "featureSearch",
-      label: "Search",
-      description: "Search the web, read the best page, and answer from what it says.",
-    },
-    {
-      key: "featureResearch",
-      label: "Research",
-      description: "Work across several sources and come back with a fuller answer.",
+      label: "Web Search",
+      description: "Find and read public web pages using your browser.",
     },
     {
       key: "featureAutomation",
-      label: "Automation",
+      label: "Browser Automation",
       description: "Give a task. It clicks, types, and scrolls until the task is done.",
     },
     {
@@ -133,20 +139,25 @@ const Onboarding = () => {
   const [provider, setProvider] = useState<ProviderId | null>(null);
   const [apiKey, setApiKey] = useState("");
   const [keyVisible, setKeyVisible] = useState(false);
-  const [customBaseUrl, setCustomBaseUrl] = useState("");
-  const [customModel, setCustomModel] = useState("");
+  const [customApi, setCustomApi] = useState(DEFAULT_CUSTOM_API);
   const [customKey, setCustomKey] = useState("");
   const [customKeyVisible, setCustomKeyVisible] = useState(false);
-  const [modelOverride, setModelOverride] = useState<string>();
+  const [selectedModelId, setSelectedModelId] = useState<string>();
   const { catalog, status: catalogStatus } = useModelCatalog(
     provider !== null && isCloudProvider(provider)
   );
-  const models = provider ? getCatalogModels(catalog, provider) : [];
-  let model = modelOverride ?? models[0]?.id ?? "";
-  if (provider === "custom") model = customModel;
+  const models = provider
+    ? getCatalogModels(catalog, provider).filter((model) => supportsModelStage("base", model))
+    : [];
+  let model = models.find(({ id }) => id === selectedModelId)?.id ?? models[0]?.id ?? "";
+  if (provider === "custom") model = customApi.model.id;
   if (provider === "browser-ai") model = "default";
+  const urlError = customApiUrlError(customApi.baseUrl);
+  const modelReady =
+    Boolean(model.trim()) &&
+    (provider !== "custom" ||
+      (supportsModelStage("base", customApi.model) && !customApiModelError(customApi)));
   const [featureSearch, setFeatureSearch] = useState(DEFAULT_FEATURES.featureSearch);
-  const [featureResearch, setFeatureResearch] = useState(DEFAULT_FEATURES.featureResearch);
   const [featureAutomation, setFeatureAutomation] = useState(DEFAULT_FEATURES.featureAutomation);
   const [featureMemory, setFeatureMemory] = useState(DEFAULT_FEATURES.featureMemory);
   const [analytics, setAnalytics] = useState(true);
@@ -193,7 +204,7 @@ const Onboarding = () => {
   const chooseProvider = (id: ProviderId) => {
     if (provider !== id) {
       setApiKey("");
-      setModelOverride(undefined);
+      setSelectedModelId(undefined);
     }
     setProvider(id);
     setKeyVisible(false);
@@ -251,15 +262,15 @@ const Onboarding = () => {
           browserStatus === "downloading"
         );
       }
-      if (provider === "custom") return customBaseUrl.trim().length > 0;
+      if (provider === "custom") return Boolean(customApi.baseUrl.trim() && !urlError);
       return apiKey.trim().length > 0;
     }
-    if (step === 3) return model.trim().length > 0;
-    return Boolean(computer && limits && record);
+    if (step === modelStep) return modelReady;
+    return Boolean(modelReady && computer && limits && record);
   })();
 
   const finish = async () => {
-    if (!provider || !computer || !limits || !record || saving) return;
+    if (!provider || !canContinue || !computer || !limits || !record || saving) return;
     setSaving(true);
     setSaveError(null);
     try {
@@ -270,20 +281,28 @@ const Onboarding = () => {
           const nextSettings: Settings = {
             ...settings,
             featureSearch,
-            featureResearch,
             featureAutomation,
             featureMemory,
             analytics,
             models: assignStages(provider, modelId),
             customApi:
               provider === "custom"
-                ? { baseUrl: customBaseUrl.trim(), model: modelId }
+                ? {
+                  ...customApi,
+                  baseUrl: customApi.baseUrl.trim(),
+                  model: {
+                    ...customApi.model,
+                    id: modelId,
+                    name: modelId,
+                  },
+                }
                 : settings.customApi,
           };
           const nextKeys: ApiKeys = { ...apiKeys };
           if (provider === "custom") {
             const key = customKey.trim();
             if (key) nextKeys.custom = key;
+            else delete nextKeys.custom;
           } else if (isCloudProvider(provider)) {
             nextKeys[provider] = apiKey.trim();
           }
@@ -292,7 +311,7 @@ const Onboarding = () => {
         { original: computerChange?.original ?? record.settings, draft: specification }
       );
       try {
-        const connection = await connectComputer(() => {});
+        const connection = await connectComputer(() => { });
         try {
           await connection.request({ type: "power", action: "start" });
         } finally {
@@ -327,10 +346,9 @@ const Onboarding = () => {
     setStep((current) => current + 1);
   };
 
-  const flags = { featureSearch, featureResearch, featureAutomation, featureMemory };
+  const flags = { featureSearch, featureAutomation, featureMemory };
   const setFlag = (key: keyof typeof flags, value: boolean) => {
     if (key === "featureSearch") setFeatureSearch(value);
-    if (key === "featureResearch") setFeatureResearch(value);
     if (key === "featureAutomation") setFeatureAutomation(value);
     if (key === "featureMemory") setFeatureMemory(value);
   };
@@ -374,10 +392,11 @@ const Onboarding = () => {
                       keyVisible={keyVisible}
                       onKey={setApiKey}
                       onToggleKey={() => setKeyVisible((value) => !value)}
-                      customBaseUrl={customBaseUrl}
+                      customBaseUrl={customApi.baseUrl}
+                      urlError={urlError}
                       customKey={customKey}
                       customKeyVisible={customKeyVisible}
-                      onBaseUrl={setCustomBaseUrl}
+                      onBaseUrl={(baseUrl) => setCustomApi((config) => ({ ...config, baseUrl }))}
                       onCustomKey={setCustomKey}
                       onToggleCustomKey={() => setCustomKeyVisible((value) => !value)}
                       browserStatus={browserStatus}
@@ -388,13 +407,15 @@ const Onboarding = () => {
                       onChooseOther={() => setStep(1)}
                     />
                   ) : null}
-                  {step === 3 && provider ? (
+                  {step === modelStep && provider ? (
                     <ModelStep
                       provider={provider}
                       model={model}
                       models={models}
                       catalogStatus={catalogStatus}
-                      onModel={provider === "custom" ? setCustomModel : setModelOverride}
+                      onModel={setSelectedModelId}
+                      customApi={customApi}
+                      setCustomApi={setCustomApi}
                     />
                   ) : null}
                   {step === computerStep && provider ? (
@@ -578,6 +599,7 @@ const ConnectStep = ({
   onKey,
   onToggleKey,
   customBaseUrl,
+  urlError,
   customKey,
   customKeyVisible,
   onBaseUrl,
@@ -596,6 +618,7 @@ const ConnectStep = ({
   onKey: (value: string) => void;
   onToggleKey: () => void;
   customBaseUrl: string;
+  urlError?: string;
   customKey: string;
   customKeyVisible: boolean;
   onBaseUrl: (value: string) => void;
@@ -649,7 +672,14 @@ const ConnectStep = ({
             onChange={(event) => onBaseUrl(event.target.value)}
             autoComplete="off"
             spellCheck={false}
+            aria-invalid={Boolean(urlError)}
+            aria-describedby={urlError ? "setup-url-error" : undefined}
           />
+          {urlError && (
+            <span id="setup-url-error" className="text-sm text-red">
+              {urlError}
+            </span>
+          )}
         </label>
         <label className="mt-4 flex flex-col gap-2">
           <span className="text-sm font-medium text-white/70">
@@ -822,12 +852,16 @@ const ModelStep = ({
   models,
   catalogStatus,
   onModel,
+  customApi,
+  setCustomApi,
 }: {
   provider: ProviderId;
   model: string;
   models: CatalogModel[];
   catalogStatus: CatalogState["status"];
   onModel: (value: string) => void;
+  customApi: CustomApiConfig;
+  setCustomApi: React.Dispatch<React.SetStateAction<CustomApiConfig>>;
 }) => {
   if (provider === "browser-ai") {
     return (
@@ -842,29 +876,32 @@ const ModelStep = ({
   }
 
   const custom = provider === "custom";
-  const showCatalogStatus = !custom && (catalogStatus === "loading" || catalogStatus === "unavailable");
   return (
     <div>
       <StepHeading
         eyebrow="04 · Model"
-        title={custom ? "Name the model." : "Pick the model."}
+        title={custom ? "Configure the model." : "Pick the model."}
         body={
           custom
-            ? "This is the model ID your server expects, such as llama3.1."
-            : "Waffy will use this model for all stages. You can change it later in settings."
+            ? "Enter the model ID your server expects."
+            : "Waffy uses this model for all stages, so it must support tool calling."
         }
       />
-      {models.length > 0 && (
+      {custom ? (
+        <div className="mt-8">
+          <CustomApiModelFields
+            customApi={customApi}
+            setCustomApi={setCustomApi}
+          />
+        </div>
+      ) : models.length > 0 ? (
         <label className="mt-8 flex flex-col gap-2">
           <span className="text-sm font-medium text-white/70">Model</span>
           <select
             className={`${fieldClass} font-mono`}
-            value={models.some(({ id }) => id === model) ? model : ""}
+            value={model}
             onChange={(event) => onModel(event.target.value)}
           >
-            <option value="" disabled>
-              Select a model
-            </option>
             {models.map(({ id, name }) => (
               <option key={id} value={id}>
                 {name === id ? id : `${name} (${id})`}
@@ -872,26 +909,15 @@ const ModelStep = ({
             ))}
           </select>
         </label>
-      )}
-      {showCatalogStatus && (
+      ) : (
         <p className="mt-6 text-sm text-white/60" role="status">
           {catalogStatus === "loading"
             ? "Loading the model catalog…"
-            : "The model catalog is unavailable."}
+            : catalogStatus === "unavailable"
+              ? "The model catalog is unavailable. Try again later or choose another provider."
+              : "This provider has no listed models with tool calling. Choose another provider to continue."}
         </p>
       )}
-      <label className={`${custom ? "mt-8" : "mt-4"} flex flex-col gap-2`}>
-        <span className="text-sm font-medium text-white/70">Model ID</span>
-        <input
-          className={`${fieldClass} font-mono`}
-          type="text"
-          placeholder={custom ? "llama3.1" : undefined}
-          value={model}
-          onChange={(event) => onModel(event.target.value)}
-          autoComplete="off"
-          spellCheck={false}
-        />
-      </label>
     </div>
   );
 };
@@ -916,8 +942,8 @@ const ComputerStep = ({
     <div>
       <StepHeading
         eyebrow="05 · Computer"
-        title="Configure Waffy’s computer"
-        body="Choose the resources and network for the Linux computer used by /computer."
+        title="Configure Waffy's Computer"
+        body="Choose its virtual CPUs, memory, and network settings."
       />
       <div className="mt-8">
         {computer ? (

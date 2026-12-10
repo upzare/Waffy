@@ -140,7 +140,7 @@ export default function ComputerSection({
       <section className={panel} aria-label="Power and computer views">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h3 className={panelTitle}>Waffy Computer</h3>
+            <h3 className={panelTitle}>Waffy's Computer</h3>
             <p className={panelSubtitle}>
               {debian.name} · ARM64
               {state?.hardware &&
@@ -181,11 +181,11 @@ export default function ComputerSection({
           </Action>
           {(state?.hardware?.display ??
             (savedSettings?.screen.enabled || savedSettings?.screen.gpu)) && (
-            <Action click={() => openView(computerDisplayPage)}>
-              <Monitor size={15} aria-hidden />
-              Display
-            </Action>
-          )}
+              <Action click={() => openView(computerDisplayPage)}>
+                <Monitor size={15} aria-hidden />
+                Display
+              </Action>
+            )}
         </div>
         {feedback && (
           <p role="status" className="mt-3 text-sm text-green">

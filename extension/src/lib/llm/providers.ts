@@ -1,10 +1,6 @@
-import type { ApiKeys, CustomApiConfig, ProviderId } from "@/types";
+import type { ApiKeys, ProviderId } from "@/types";
 
 export type CloudProviderId = Exclude<ProviderId, "browser-ai" | "custom">;
-
-export function isCloudProvider(provider: ProviderId): provider is CloudProviderId {
-  return provider !== "browser-ai" && provider !== "custom";
-}
 
 export interface ProviderMeta {
   id: CloudProviderId;
@@ -107,6 +103,10 @@ const PROVIDER_META_BY_ID: Record<CloudProviderId, ProviderMeta> = Object.fromEn
   PROVIDERS.map((provider) => [provider.id, provider])
 ) as Record<CloudProviderId, ProviderMeta>;
 
+export function isCloudProvider(provider: ProviderId): provider is CloudProviderId {
+  return Object.hasOwn(PROVIDER_META_BY_ID, provider);
+}
+
 export function getProviderMeta(
   id: ProviderId
 ): ProviderMeta | BrowserAIProviderMeta | CustomProviderMeta {
@@ -122,8 +122,4 @@ export function getProviderMeta(
 export function hasApiKey(apiKeys: ApiKeys, provider: CloudProviderId): boolean {
   const key = apiKeys[provider];
   return typeof key === "string" && key.trim().length > 0;
-}
-
-export function isCustomApiReady(customApi: CustomApiConfig | undefined): boolean {
-  return Boolean(customApi?.baseUrl?.trim() && customApi?.model?.trim());
 }

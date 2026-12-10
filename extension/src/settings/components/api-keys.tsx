@@ -28,18 +28,18 @@ const ApiKeysSection: React.FC<ApiKeysSectionProps> = ({ apiKeys, setApiKeys }) 
             key={provider.id}
             className="flex flex-col gap-3.5 rounded-2xl border border-white/12 bg-white/6 px-4 py-4 backdrop-blur-[18px] transition-colors duration-150 hover:border-white/25 sm:px-5"
           >
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <div className="text-sm font-bold leading-tight tracking-[-0.02em]">
+            <div className="min-w-0">
+              <div className="flex items-start justify-between gap-3">
+                <div className="text-sm font-bold">
                   {provider.label}
                 </div>
-                <div className="mt-1 text-sm leading-snug text-white/45">
-                  {provider.description}
-                </div>
+                <span className={isConfigured ? badgeOn : badgeOff}>
+                  {isConfigured ? "Available" : "N / A"}
+                </span>
               </div>
-              <span className={isConfigured ? badgeOn : badgeOff}>
-                {isConfigured ? "Available" : "N / A"}
-              </span>
+              <div className="mt-1 text-sm text-white/45">
+                {provider.description}
+              </div>
             </div>
 
             <div className="relative flex items-center">
@@ -66,7 +66,7 @@ const ApiKeysSection: React.FC<ApiKeysSectionProps> = ({ apiKeys, setApiKeys }) 
               href={provider.docsUrl}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex w-fit items-center gap-1 font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-[#00ff00] no-underline transition-colors duration-150 hover:text-white"
+              className="inline-flex w-fit items-center gap-1 font-mono text-[11px] font-medium uppercase text-white/80 no-underline transition-colors duration-150 hover:text-white"
             >
               Get API key <ExternalLink size={13} />
             </a>

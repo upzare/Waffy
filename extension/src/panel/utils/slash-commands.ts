@@ -7,10 +7,8 @@ export const SLASH_MARKUP = "/[__display__](__id__)";
 type PromptCommand = { value: SlashCommand; start: number; end: number };
 
 const SLASH_COMMANDS: { value: SlashCommand; description: string }[] = [
-  { value: "search", description: "Search the web and answer" },
-  { value: "research", description: "Deep research from the page" },
-  { value: "automate", description: "Run browser automation" },
-  { value: "computer", description: "Work in Waffy's computer" },
+  { value: "automate", description: "Run Browser Automation" },
+  { value: "computer", description: "Work in Waffy's Computer" },
 ];
 
 const COMMAND_NAMES = SLASH_COMMANDS.map(({ value }) => value).join("|");

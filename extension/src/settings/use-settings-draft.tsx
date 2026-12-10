@@ -13,6 +13,7 @@ import {
   type ComputerSettingsChange,
 } from "@/lib/computer/config";
 import { errorMessage } from "@/lib/errors";
+import { customApiModelError, customApiUrlError } from "@/lib/llm/custom-api";
 import {
   applyMcpServerChange,
   isMcpServerKey,
@@ -31,7 +32,7 @@ import {
   type SkillChange,
 } from "@/lib/skills/storage";
 import { equalJson } from "@/lib/utils";
-import type { ApiKeys, AppSettings, Settings, StoredSkill } from "@/types";
+import type { ApiKeys, AppSettings, CustomApiConfig, Settings, StoredSkill } from "@/types";
 
 interface SettingsDraft {
   saved: AppSettings;
@@ -77,6 +78,20 @@ function mergeEdits<T extends object>(saved: T, draft: T, latest: T): T {
   return merged;
 }
 
+function rebaseCustomApi(saved: CustomApiConfig, draft: CustomApiConfig, latest: CustomApiConfig) {
+  if (saved === draft) return latest;
+  const { limit: _limit, ...model } = mergeEdits(saved.model, draft.model, latest.model);
+  const limit = mergeEdits(
+    saved.model.limit ?? {},
+    draft.model.limit ?? {},
+    latest.model.limit ?? {}
+  );
+  return {
+    ...mergeEdits(saved, draft, latest),
+    model: Object.keys(limit).length ? { ...model, limit } : model,
+  };
+}
+
 function rebaseAppDraft(saved: AppSettings, draft: AppSettings, latest: AppSettings): AppSettings {
   if (saved === draft) return latest;
   const settings = mergeEdits(saved.settings, draft.settings, latest.settings);
@@ -90,7 +105,7 @@ function rebaseAppDraft(saved: AppSettings, draft: AppSettings, latest: AppSetti
       ...settings,
       pinnedPrompts: promptsFollowStorage ? latestPrompts : settings.pinnedPrompts,
       models: mergeEdits(saved.settings.models, draft.settings.models, latest.settings.models),
-      customApi: mergeEdits(
+      customApi: rebaseCustomApi(
         saved.settings.customApi,
         draft.settings.customApi,
         latest.settings.customApi
@@ -327,6 +342,12 @@ export function useSettingsDraft() {
     reportErrors("settings-save");
 
     try {
+      const customApi = payload?.settings.customApi;
+      if (customApi && !equalJson(base?.settings.customApi, customApi)) {
+        const error = customApiUrlError(customApi.baseUrl) ?? customApiModelError(customApi);
+        if (error) throw new Error(error);
+      }
+
       const computerChange = state.computerChange && {
         ...state.computerChange,
         draft: validateComputer(state.computerChange.draft, await computerLimits()),

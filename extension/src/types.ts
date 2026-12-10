@@ -64,7 +64,7 @@ export interface HistorySidebarProps {
   locked?: boolean;
 }
 
-export type MessageMode = "base" | "search" | "research" | "automate" | "computer";
+export type MessageMode = "base" | "automate" | "computer";
 
 export interface PageSource {
   mention: string;
@@ -93,6 +93,8 @@ export interface SkillMention extends Pick<SkillSummary, "id" | "revision" | "na
 
 export interface Message {
   id: string;
+  startedAt?: number;
+  endedAt?: number;
   content: {
     text?: {
       prompt?: string;
@@ -135,14 +137,34 @@ export interface ParticlesProps {
   refresh?: boolean;
 }
 
+export const MODALITIES = ["text", "image", "pdf", "audio", "video"] as const;
+export type Modality = (typeof MODALITIES)[number];
+
+export interface ModelCapabilities {
+  input: Modality[];
+  output: Modality[];
+  limit?: { context?: number; input?: number; output?: number };
+  reasoning: boolean;
+  efforts: ReasoningEffort[];
+  toggle: boolean;
+  budget?: { min?: number; max?: number };
+  toolCall: boolean;
+  structuredOutput: boolean;
+}
+
+export interface CatalogModel extends ModelCapabilities {
+  id: string;
+  name: string;
+}
+
 export interface CustomApiConfig {
   baseUrl: string;
-  model: string;
+  model: CatalogModel;
+  providerOptions: string;
 }
 
 export interface Settings {
   featureSearch: boolean;
-  featureResearch: boolean;
   featureAutomation: boolean;
   featureMemory: boolean;
   analytics: boolean;
@@ -151,15 +173,12 @@ export interface Settings {
   customApi: CustomApiConfig;
 }
 
-export type FeatureFlags = Pick<
-  Settings,
-  "featureSearch" | "featureResearch" | "featureAutomation" | "featureMemory"
->;
+export type FeatureFlags = Pick<Settings, "featureSearch" | "featureAutomation" | "featureMemory">;
 
 export type ProviderId =
   "openai" | "anthropic" | "google" | "xai" | "groq" | "openrouter" | "browser-ai" | "custom";
 
-export type StageId = "base" | "search" | "research" | "computer" | "t1" | "t2" | "t3" | "step";
+export type StageId = "base" | "computer" | "t1" | "t2" | "t3" | "step";
 
 export type ReasoningEffort =
   "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "default";

@@ -2,7 +2,8 @@ import React, { useState } from "react";
 import {
   ensureBrowserAIModelReady,
   getBrowserAIModelLabel,
-  getBrowserAIStatus,
+  loadBrowserAIInfo,
+  type BrowserAIInfo,
   type BrowserAIStatus,
 } from "@/lib/llm/browser-ai";
 import { secondaryButton } from "../styles";
@@ -11,8 +12,8 @@ import { errorMessage } from "@/lib/errors";
 import { useErrorReporting } from "@/components/notices";
 
 interface BrowserAISectionProps {
-  status: BrowserAIStatus;
-  setStatus: (status: BrowserAIStatus) => void;
+  status?: BrowserAIStatus;
+  setBrowserAI: (info: BrowserAIInfo) => void;
 }
 
 const STATUS_LABELS: Record<BrowserAIStatus, string> = {
@@ -23,7 +24,7 @@ const STATUS_LABELS: Record<BrowserAIStatus, string> = {
   available: "Ready",
 };
 
-function getStatusBadgeClass(status: BrowserAIStatus): string {
+function getStatusBadgeClass(status?: BrowserAIStatus): string {
   const base =
     "w-fit shrink-0 self-start rounded-full border px-2 py-0.5 font-mono text-[10px] font-medium uppercase tracking-[0.16em]";
   if (status === "available") {
@@ -35,7 +36,7 @@ function getStatusBadgeClass(status: BrowserAIStatus): string {
   return `${base} border-[rgba(245,166,35,0.35)] bg-[rgba(245,166,35,0.08)] text-[#f5a623]`;
 }
 
-const BrowserAISection: React.FC<BrowserAISectionProps> = ({ status, setStatus }) => {
+const BrowserAISection: React.FC<BrowserAISectionProps> = ({ status, setBrowserAI }) => {
   const { reportErrors } = useErrorReporting();
   const [downloadProgress, setDownloadProgress] = useState(0);
   const [isDownloading, setIsDownloading] = useState(false);
@@ -46,17 +47,14 @@ const BrowserAISection: React.FC<BrowserAISectionProps> = ({ status, setStatus }
     setDownloadProgress(0);
 
     try {
-      await ensureBrowserAIModelReady((progress) => {
-        setDownloadProgress(progress);
-        setStatus("downloading");
-      });
+      await ensureBrowserAIModelReady(setDownloadProgress);
     } catch (downloadError) {
       reportErrors("browser-ai-download", [
         errorMessage(downloadError, "Failed to download Browser AI."),
       ]);
     }
-    await getBrowserAIStatus()
-      .then(setStatus)
+    await loadBrowserAIInfo()
+      .then(setBrowserAI)
       .catch((error) =>
         reportErrors("browser-ai-status", [
           errorMessage(error, "Could not check Browser AI status."),
@@ -65,7 +63,8 @@ const BrowserAISection: React.FC<BrowserAISectionProps> = ({ status, setStatus }
       .finally(() => setIsDownloading(false));
   };
 
-  const showProgress = isDownloading || status === "downloading";
+  const currentStatus = isDownloading ? "downloading" : status;
+  const showProgress = currentStatus === "downloading";
   const progressPercent = Math.round(downloadProgress * 100);
 
   return (
@@ -79,11 +78,13 @@ const BrowserAISection: React.FC<BrowserAISectionProps> = ({ status, setStatus }
             {BROWSER_AI_PROVIDER.description}
           </p>
         </div>
-        <span className={getStatusBadgeClass(status)}>{STATUS_LABELS[status]}</span>
+        <span className={getStatusBadgeClass(currentStatus)}>
+          {currentStatus ? STATUS_LABELS[currentStatus] : "Checking…"}
+        </span>
       </div>
 
       <div className="flex flex-col gap-3">
-        {status !== "unsupported" && status !== "unavailable" && (
+        {status && status !== "unsupported" && status !== "unavailable" && (
           <p className="text-sm leading-snug text-text-secondary [&_strong]:font-semibold [&_strong]:text-text-primary">
             Detected model: <strong>{getBrowserAIModelLabel()}</strong>
           </p>
