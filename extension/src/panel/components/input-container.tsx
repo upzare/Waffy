@@ -8,6 +8,7 @@ import { SKILL_MARKUP } from "../utils/skill-mentions";
 import { LITERAL_TEXT_MARKUP, literalCharacter } from "../utils/literal-text";
 import { attachmentError } from "../utils/file-handler";
 import { useWindowTabs } from "../hooks/use-window-tabs";
+import { SelectionPreview } from "./selection-preview";
 import {
   MENTION_CHIP_COMPOSER_CLASS,
   MENTION_CHIP_MUTED_CLASS,
@@ -105,6 +106,7 @@ function InputContainer({
   textareaRef,
   fileInputRef,
   message,
+  selectedText,
   files,
   acceptedFileTypes,
   inputResetKey,
@@ -112,6 +114,7 @@ function InputContainer({
   skills,
   setMessage,
   setFiles,
+  onDiscardSelection,
   onSendMessage,
   onStopGeneration,
 }: InputContainerProps) {
@@ -148,6 +151,10 @@ function InputContainer({
     const end = el.value.length;
     el.setSelectionRange(end, end);
   }, [inputResetKey, textareaRef]);
+
+  useEffect(() => {
+    if (selectedText) textareaRef.current?.focus();
+  }, [selectedText, textareaRef]);
 
   useEffect(() => {
     const hasFiles = (e: DragEvent) => e.dataTransfer?.types.includes("Files") ?? false;
@@ -276,6 +283,15 @@ function InputContainer({
       onDrop={handleDrop}
       onPaste={handlePaste}
     >
+      {selectedText && (
+        <SelectionPreview
+          text={selectedText}
+          onDiscard={() => {
+            onDiscardSelection();
+            textareaRef.current?.focus();
+          }}
+        />
+      )}
       <div
         className={`relative flex items-center rounded-xl border bg-white/4 transition-[border-color,box-shadow] duration-150
           ${isFileDrag

@@ -16,7 +16,6 @@ import {
   storedCommandOffset,
 } from "./utils/slash-commands";
 import {
-  buildPageTaggedPrompt,
   displayToMarkup,
   fetchPageContent,
   readComposerText,
@@ -48,10 +47,9 @@ import { getAppSettings, DEFAULT_PINNED_PROMPTS } from "@/lib/client";
 import { useComputerRecord } from "@/lib/computer/hooks";
 import { computerCommandsPath } from "@/lib/computer/protocol";
 import {
-  PENDING_PANEL_ACTION_KEY,
-  PENDING_PANEL_ACTION_TTL_MS,
-  SUMMARIZE_PAGE_ACTION,
-  type PendingPanelAction,
+  ASK_SELECTION_ACTION,
+  listenForPanelActions,
+  type PanelAction,
 } from "@/lib/panel-actions";
 import { DEFAULT_FEATURES, getFeatureFlags, isModeEnabled, MODE_LABELS } from "@/lib/features";
 import {
@@ -73,6 +71,7 @@ import {
   buildConversationMessages,
   buildExecutionMessages,
   buildTaskOutputMessages,
+  buildUserMessagePrompt,
 } from "@/lib/llm/messages";
 import { extractAutomationPlan } from "@/lib/llm/prompts";
 import { streamResponse } from "@/lib/llm/stream";
@@ -103,6 +102,7 @@ import "@/stylesheets/globals.css";
 
 type PanelView = "loading" | "home" | "chat";
 type MessageText = NonNullable<Message["content"]["text"]>;
+type DraftSelection = { text: string };
 
 const RESPONSE_DISPLAY = { status: "GENERATING", stream: "response" } as const;
 const STAGE_DISPLAY = {
@@ -132,6 +132,7 @@ const App = () => {
   const [statusText, setStatusText] = useState("");
   const [toolActivityText, setToolActivityText] = useState<string | null>(null);
   const [message, setMessage] = useState("");
+  const [draftSelections, setDraftSelections] = useState<DraftSelection[]>([]);
   const [files, setFiles] = useState<File[]>([]);
   const [streaming, setStreaming] = useState<StreamingState | null>(null);
   const [streamingMessageId, setStreamingMessageId] = useState<string | null>(null);
@@ -166,27 +167,18 @@ const App = () => {
   const generationLockRef = useRef(false);
   const conversationIdRef = useRef<string>(null);
   const assistantIdRef = useRef<string>(null);
-  const lastPanelActionRef = useRef<number>(null);
 
-  const consumePendingAction = async (): Promise<boolean> => {
-    const stored = await chrome.storage.session.get(PENDING_PANEL_ACTION_KEY);
-    const action = stored[PENDING_PANEL_ACTION_KEY] as PendingPanelAction | undefined;
-    if (!action || action.type !== SUMMARIZE_PAGE_ACTION) return false;
-
-    if (Date.now() - action.createdAt > PENDING_PANEL_ACTION_TTL_MS) {
-      await chrome.storage.session.remove(PENDING_PANEL_ACTION_KEY);
-      return false;
-    }
-    const current = await Browser.windows.getCurrent();
-    if (action.windowId !== current.id || lastPanelActionRef.current === action.createdAt) {
-      return false;
+  const handlePanelAction = useEffectEvent(async (action: PanelAction) => {
+    if (action.type === ASK_SELECTION_ACTION) {
+      const selection = { text: action.text };
+      setDraftSelections((current) => [...current, selection]);
+      return;
     }
 
-    lastPanelActionRef.current = action.createdAt;
-    await chrome.storage.session.remove(PENDING_PANEL_ACTION_KEY);
-    await handleSummarizePage(action.tabId);
-    return true;
-  };
+    await handleSummarizePage(action.tabId).catch(() => {
+      toast.error("Couldn't read the page to summarize.");
+    });
+  });
 
   const attachCapture = useEffectEvent((payload: CapturePayload) => {
     const file = new File([base64ToBytes(payload.content)], payload.name || "page-capture.jpg", {
@@ -273,23 +265,11 @@ const App = () => {
 
   useEffect(() => {
     if (!hasSettings) return;
-
-    const handlePendingAction = async () => {
-      try {
-        const handled = await consumePendingAction();
-        if (!handled) setPanelView((current) => (current === "loading" ? "home" : current));
-      } catch {
-        toast.error("Couldn't read the page to summarize.");
-        setPanelView((current) => (current === "loading" ? "home" : current));
-      }
-    };
-    const onActionChange = (changes: Record<string, chrome.storage.StorageChange>) => {
-      if (changes[PENDING_PANEL_ACTION_KEY]?.newValue) void handlePendingAction();
-    };
-    chrome.storage.session.onChanged.addListener(onActionChange);
-    void handlePendingAction();
-
-    return () => chrome.storage.session.onChanged.removeListener(onActionChange);
+    setPanelView((current) => (current === "loading" ? "home" : current));
+    return listenForPanelActions(
+      (action) => handlePanelAction(action),
+      () => toast.error("Couldn't load the pending Waffy action.")
+    );
   }, [hasSettings]);
 
   const replaceMessages = (next: Message[]) => {
@@ -474,14 +454,14 @@ const App = () => {
     userMessage,
     assistantId,
     retryIndex,
-    clearInput,
+    onSaved,
   }: {
     promptText: string;
     mode: MessageMode;
     userMessage: Message;
     assistantId: string;
     retryIndex?: number;
-    clearInput?: string;
+    onSaved?: () => void;
   }) => {
     const { files: promptFiles = [], skill } = userMessage.content;
     let activeSkill: StoredSkill | undefined;
@@ -600,20 +580,12 @@ const App = () => {
           await persistMessages();
           setPanelView("chat");
           if (!currentMessages.length) {
-            const titlePrompt = userMessage.content.text?.prompt ?? "";
+            const { text, selectedText } = userMessage.content;
+            const titlePrompt = text?.prompt?.trim() || selectedText || "";
             void generateConversationTitle(conversationId, titlePrompt, settings).catch(() => undefined);
           }
           assertNotAborted();
-          if (clearInput !== undefined) {
-            setMessage((current) => {
-              if (current === clearInput) return "";
-              // A Draft & Rewrite handoff can append a new draft while this send starts.
-              const sentPrefix = `${clearInput}\n\n`;
-              return current.startsWith(sentPrefix) ? current.slice(sentPrefix.length) : current;
-            });
-            setFiles([]);
-            setInputResetKey((key) => key + 1);
-          }
+          onSaved?.();
 
           if (mode === "automate") {
             await automateRequest(promptText, promptFiles, history, settings, activeSkill);
@@ -648,7 +620,7 @@ const App = () => {
           setStreamingMessageId(null);
           setStatusText("");
           setToolActivityText(null);
-          if (clearInput === undefined) textareaRef.current?.focus();
+          if (!onSaved) textareaRef.current?.focus();
           assistantIdRef.current = null;
           abortControllerRef.current = null;
         }
@@ -659,9 +631,11 @@ const App = () => {
   const sendUserPrompt = async ({
     text,
     promptFilesInput,
+    selections = [],
   }: {
     text: string;
     promptFilesInput: File[];
+    selections?: DraftSelection[];
   }) => {
     if (generationLockRef.current) return;
 
@@ -672,8 +646,9 @@ const App = () => {
       const commandOffset =
         command?.start ?? (literalOffsets.length ? NO_SLASH_COMMAND : undefined);
       const mode = command?.value ?? "base";
+      const selectedText = selections.map((selection) => selection.text).join("\n\n");
 
-      if (!displayPrompt.trim() && promptFilesInput.length === 0) return;
+      if (!displayPrompt.trim() && !selectedText && promptFilesInput.length === 0) return;
 
       const selectedSkills = selectedSkillMentions(text);
       if (selectedSkills.length > 1) {
@@ -762,7 +737,20 @@ const App = () => {
       }
 
       const promptFiles = await fileHandler(promptFilesInput);
-      const modelPrompt = buildPageTaggedPrompt(displayPrompt, pageSources, commandOffset, skill);
+      const messageId = uuid4();
+      const userMessage: Message = {
+        id: `user-${messageId}`,
+        content: {
+          text: { prompt: displayPrompt },
+          files: promptFiles,
+          ...(selectedText && { selectedText }),
+          ...(commandOffset !== undefined && { commandOffset }),
+          ...(literalOffsets.length > 0 && { literalOffsets }),
+          ...(skill && { skill }),
+          ...(pageSources.length > 0 && { pageSources: JSON.stringify(pageSources) }),
+        },
+      };
+      const modelPrompt = buildUserMessagePrompt(userMessage);
       if (!modelPrompt.trim() && promptFiles.length === 0) {
         const promptControls = [skill && `$${skill.name}`, command && `/${command.value}`];
         const promptControl = promptControls.find(Boolean);
@@ -770,22 +758,25 @@ const App = () => {
         return;
       }
 
-      const messageId = uuid4();
       await sendMessage({
         promptText: modelPrompt,
         mode,
         assistantId: `assistant-${messageId}`,
-        clearInput: text,
-        userMessage: {
-          id: `user-${messageId}`,
-          content: {
-            text: { prompt: displayPrompt },
-            files: promptFiles,
-            ...(commandOffset !== undefined && { commandOffset }),
-            ...(literalOffsets.length > 0 && { literalOffsets }),
-            ...(skill && { skill }),
-            ...(pageSources.length > 0 && { pageSources: JSON.stringify(pageSources) }),
-          },
+        userMessage,
+        onSaved: () => {
+          setMessage((current) => {
+            if (current === text) return "";
+            // Draft & Rewrite can append more text before the send has saved.
+            const sentPrefix = `${text}\n\n`;
+            return text && current.startsWith(sentPrefix) ? current.slice(sentPrefix.length) : current;
+          });
+          setFiles([]);
+          if (selections.length) {
+            setDraftSelections((current) =>
+              current.filter((selection) => !selections.includes(selection))
+            );
+          }
+          setInputResetKey((key) => key + 1);
         },
       });
     } catch (error) {
@@ -799,14 +790,16 @@ const App = () => {
     await sendUserPrompt({
       text: message,
       promptFilesInput: files,
+      selections: draftSelections,
     });
   };
 
   const handlePromptClick = (prompt: string) => {
     setMessage(prompt);
-    sendUserPrompt({
+    void sendUserPrompt({
       text: prompt,
       promptFilesInput: [],
+      selections: draftSelections,
     });
   };
 
@@ -823,25 +816,18 @@ const App = () => {
 
     const promptText = userMsg.content.text?.prompt ?? "";
     const promptFiles = userMsg.content.files ?? [];
-    if (!promptText && promptFiles.length === 0) {
+    if (!promptText && !userMsg.content.selectedText && promptFiles.length === 0) {
       toast.error("Cannot retry an empty message");
       return;
     }
 
     const commandOffset = storedCommandOffset(userMsg, assistantMsg);
     const mode = findSlashCommand(promptText, commandOffset)?.value ?? "base";
-    const skill = userMsg.content.skill;
-    const modelPrompt = buildPageTaggedPrompt(
-      promptText,
-      parsePageSources(userMsg.content.pageSources),
-      commandOffset,
-      skill
-    );
 
     generationLockRef.current = true;
     try {
       await sendMessage({
-        promptText: modelPrompt,
+        promptText: buildUserMessagePrompt(userMsg, assistantMsg),
         mode,
         userMessage: userMsg,
         assistantId: assistantMessageId,
@@ -886,6 +872,8 @@ const App = () => {
           userMsg.content.literalOffsets
         )
       );
+      const { selectedText } = userMsg.content;
+      setDraftSelections(selectedText ? [{ text: selectedText }] : []);
       setFiles(restoredFiles);
       reportErrors("chat-response");
       setInputResetKey((key) => key + 1);
@@ -905,6 +893,13 @@ const App = () => {
     showError(USER_INTERRUPTED_MESSAGE);
   };
 
+  const resetDraft = () => {
+    setMessage("");
+    setDraftSelections([]);
+    setFiles([]);
+    setInputResetKey((key) => key + 1);
+  };
+
   const resetConversation = () => {
     replaceMessages([]);
     conversationIdRef.current = null;
@@ -912,9 +907,7 @@ const App = () => {
     setStatusText("");
     setToolActivityText(null);
     reportErrors("chat-response");
-    setMessage("");
-    setFiles([]);
-    setInputResetKey((key) => key + 1);
+    resetDraft();
   };
 
   const handleNewChat = () => {
@@ -936,12 +929,10 @@ const App = () => {
     if (conversation) {
       replaceMessages(conversation.messages);
       conversationIdRef.current = id;
-      setMessage("");
-      setFiles([]);
+      resetDraft();
       reportErrors("chat-response");
       setCurrentTitle(conversation.title);
       setPanelView("chat");
-      setInputResetKey((key) => key + 1);
     }
   };
 
@@ -976,13 +967,12 @@ const App = () => {
       toast.error("This page can't be summarized");
       return;
     }
-    setPanelView("loading");
     resetConversation();
-    await sendUserPrompt({
+    setPanelView("home");
+    void sendUserPrompt({
       text: `Summarize this page @[${page.label}](tab:${tabId})`,
       promptFilesInput: [],
     });
-    setPanelView((current) => (current === "loading" ? "home" : current));
   };
 
   if (panelView === "loading") {
@@ -991,7 +981,9 @@ const App = () => {
 
   const chatErrors = errors.filter(({ source }) => source === "chat-response");
   const hasSettingsNotice = notices.length > 0 || errors.some(({ source }) => source !== "chat-response");
-  const canSend = hasSettings && notices.length === 0 && (message.trim().length > 0 || files.length > 0);
+  const selectedText = draftSelections.map((selection) => selection.text).join("\n\n");
+  const canSend =
+    hasSettings && notices.length === 0 && (!!message.trim() || !!selectedText || files.length > 0);
   const conversationId = conversationIdRef.current;
   const streamingMessage = streamingMessageId ? messages.findLast(({ id }) => id === streamingMessageId) : undefined;
 
@@ -1044,6 +1036,7 @@ const App = () => {
           textareaRef={textareaRef}
           fileInputRef={fileInputRef}
           message={message}
+          selectedText={selectedText}
           files={files}
           acceptedFileTypes={acceptedFileTypes}
           inputResetKey={inputResetKey}
@@ -1051,6 +1044,7 @@ const App = () => {
           skills={skills}
           setMessage={setMessage}
           setFiles={setFiles}
+          onDiscardSelection={() => setDraftSelections([])}
           onSendMessage={handleSendMessage}
           onStopGeneration={handleStopGeneration}
         />

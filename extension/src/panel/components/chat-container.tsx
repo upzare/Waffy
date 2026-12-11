@@ -3,6 +3,7 @@ import toast from "react-hot-toast";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowDown, Copy, File, Repeat, Undo2 } from "lucide-react";
 import RenderResponse from "./render-response";
+import { SelectionPreview } from "./selection-preview";
 import TaggedPrompt from "./tagged-prompt";
 import { storedCommandOffset } from "../utils/slash-commands";
 import { useStickyScroll } from "../hooks/use-sticky-scroll";
@@ -240,6 +241,9 @@ const ChatContainer: React.FC<ChatContainerProps> = ({
                           onCopy={() => handleCopyMessage(msg)}
                         />
                         <div className="flex-1 whitespace-normal wrap-break-word overflow-hidden">
+                          {isUser && msg.content.selectedText && (
+                            <SelectionPreview text={msg.content.selectedText} />
+                          )}
                           {isUser ? (
                             <TaggedPrompt
                               prompt={msg.content.text?.prompt ?? ""}

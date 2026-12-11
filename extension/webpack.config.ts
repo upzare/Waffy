@@ -93,13 +93,12 @@ const config: webpack.Configuration = {
         ],
       },
       {
-        test: new RegExp(".(" + fileExtensions.join("|") + ")$"),
-        type: "asset/resource",
+        test: new RegExp(`\\.(${fileExtensions.join("|")})$`, "i"),
         exclude: /node_modules/,
-        loader: "file-loader",
-        options: {
-          name: "[path][name].[ext]",
-        },
+        oneOf: [
+          { test: /\.svg$/i, resourceQuery: /\braw\b/, type: "asset/source" },
+          { type: "asset/resource", generator: { filename: "[path][name][ext]" } },
+        ],
       },
       {
         test: /\.html$/,
