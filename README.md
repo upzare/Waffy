@@ -67,6 +67,8 @@ Use `/computer` to have Waffy run tasks in the guest. For example, ask it to clo
 
 To share a shell with the agent, ask it to work in the live console and hand it back when finished. Open **Settings → Computer → Console** to watch the output. Keyboard input pauses while the agent has control. It returns when the agent finishes or you select **Stop** in chat. You can also use **Take back control** in the console.
 
+Click the folder icon beside the paperclip to share a local folder with Waffy's Computer. Use `/computer` to access all its files and subfolders at `/mnt/shared`. Edits and deletions affect the original files. Click **×** above the composer to disconnect. Changing conversations, closing the panel, or restarting the computer also disconnects the folder.
+
 Ask Waffy's Computer to share files from the guest. Chrome downloads them automatically using your download settings.
 
 Offline is the default network in setup. For `git clone`, package installation, or tools such as OpenCode, choose a network in setup or in **Settings → Computer → Networking**. Reboot the computer after changing its network in Settings. The guest uses its own credentials. Computer mode uses Chrome's connection for web searches and page fetches when **Web Search** is enabled.

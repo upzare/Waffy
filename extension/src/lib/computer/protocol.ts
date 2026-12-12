@@ -8,6 +8,7 @@ export const computerCommandsPage = "/commands.html";
 export const computerConsolePage = "/console.html";
 export const computerDisplayPage = "/display.html";
 export const computerPreviewPage = "/preview.html";
+export const sharedFolderPath = "/mnt/shared";
 
 export const powerActions = ["start", "stop", "reboot"] as const;
 export type PowerAction = (typeof powerActions)[number];
@@ -129,6 +130,7 @@ interface Commands {
     { status: number; contentType: string; text?: string; truncated: boolean; previewUrl: string },
   ];
   "computer-export-file": [{ path: string }, GuestFile];
+  "computer-mount-folder": [{ directory: FileSystemDirectoryHandle }, void];
 }
 
 export type ComputerCommand = {
@@ -145,6 +147,7 @@ export type ComputerInput =
 export type HostRequest = { id: number; command: ComputerCommand } | ComputerInput;
 export type HostEvent =
   | { type: "state"; state: ComputerState }
+  | { type: "folder-closed" }
   | { type: "console"; text: string }
   | { type: "reply"; id: number; value?: CommandResult; error?: string };
 

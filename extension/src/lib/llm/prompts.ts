@@ -1,3 +1,4 @@
+import { sharedFolderPath } from "@/lib/computer/protocol";
 import type { FeatureFlags } from "@/types";
 
 /** Builds a system prompt; may vary by feature flags. */
@@ -81,6 +82,13 @@ Use supplied text, <selected_text> and <page_sources> first. Skip tools when the
 For this tab, use getPageContent for text or summaries. Use getPageInfo only for metadata.${imageInput ? " Use captureScreenshot for visuals or details missing from page text." : ""}
 
 ${flags.featureSearch ? "To read a known public URL, call webFetch directly. For a requested search, current facts or unknown public information, start with one focused webSearch. Respect requests to stay offline. Clear, reliable snippets suffice for links and simple stable facts. Use webFetch to verify quotes, current or high-stakes claims, conflicts or missing details. Link supporting sources. Search again only for a specific gap with new keywords." : ""}`;
+
+export function withSharedFolderInstructions(instructions: string): string {
+  return `${instructions}
+
+You have read and write access to the user's shared folder at ${sharedFolderPath}, including all files and subfolders.
+Edits and deletions affect the originals on the user's device, so change only what the task requires.`;
+}
 
 const getTitlePrompt: PromptBuilder = () =>
   `Name the user's request in 3 to 5 words. Return only the plain title without emoji or a final period.`;
