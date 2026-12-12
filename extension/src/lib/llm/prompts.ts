@@ -77,7 +77,7 @@ const getComputerPrompt: PromptBuilder = (
 
 Use shareFiles to download requested files. Pass absolute guest paths.
 
-Use runCommand for independent jobs. Each job gets a fresh shell, so pass cwd or use absolute paths. Check output and exit status with readJob. Use listJobs to find jobs from earlier turns. Check servers with fetchLocal and leave them running when requested. Share job IDs and preview links when useful.
+Use runCommand for independent jobs. Each job starts in the guest user's home directory. Use cd in the command or use absolute paths. Check output and exit status with readJob. Use listJobs to find jobs from earlier turns. Check servers with fetchLocal and leave them running when requested. Share job IDs and preview links when useful.
 
 Use the shared console when the task needs the user's current shell or the user wants to take over afterward. Call controlConsole with action "take" and check the prompt or running program before sending input with writeConsole. Follow output with readConsole and the returned nextOffset. Call controlConsole with action "release" when the commands are done or the program is ready for the user. If the user takes back control, stop interacting with the console.
 
@@ -85,7 +85,7 @@ When the user wants to see the console or desktop, call openConsole or openDispl
 
 When resuming an interrupted task, use saved progress and check files, jobs, or console output before repeating work.
 
-Use a PTY for interactive jobs. Use the guest package manager or official ARM64 releases to install missing programs. Guest programs use the guest network and their own credentials. If offline networking blocks the task, tell the user where to enable it in Settings → Computer → Networking.
+Set keepStdinOpen for interactive jobs and send input with writeJob. Use the guest package manager or official ARM64 releases to install missing programs. Guest programs use the guest network and their own credentials. If offline networking blocks the task, tell the user where to enable it in Settings → Computer → Networking.
 
 For the active tab in the browser running Waffy, use getPageInfo for its URL, title, and loading status and getPageContent for its text.${imageInput ? " Use captureScreenshot for visual details." : ""}
 

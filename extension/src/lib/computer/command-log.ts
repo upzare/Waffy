@@ -1,19 +1,15 @@
 import { errorMessage } from "@/lib/errors";
 import { equalJson, sleep } from "@/lib/utils";
-import type { ComputerJob, JobOutput, JobResult, ReadJob, RunCommand } from "./protocol";
+import type { ComputerJob, JobOutput, JobResult, ReadJob } from "./protocol";
 
 const savedOutputLimit = 32_000;
-const emptyOutput: JobOutput = { text: "", nextOffset: 0, availableThrough: 0, truncated: false };
 
-export type ComputerCommandLog = JobResult & { cwd?: string; pty?: boolean; captureError?: string };
+export type ComputerCommandLog = JobResult & { captureError?: string };
 
-export function createComputerCommandLog(input: RunCommand, job: ComputerJob): ComputerCommandLog {
+export function createComputerCommandLog(command: string, job: ComputerJob): ComputerCommandLog {
   return {
-    job: { ...job, command: input.command },
-    cwd: input.cwd,
-    pty: input.pty,
-    stdout: emptyOutput,
-    stderr: emptyOutput,
+    job: { ...job, command },
+    output: { text: "", nextOffset: 0, availableThrough: 0, truncated: false },
   };
 }
 
@@ -25,8 +21,7 @@ export function interruptComputerCommandLog(command: ComputerCommandLog) {
   if (command.job.phase === "queued" || command.job.phase === "running") {
     command.job.phase = "interrupted";
     command.job.error = "The computer closed before the command finished.";
-    command.stdout.availableThrough = command.stdout.nextOffset;
-    command.stderr.availableThrough = command.stderr.nextOffset;
+    command.output.availableThrough = command.output.nextOffset;
   } else if (shouldFollowComputerCommand(command)) {
     command.captureError = "The computer closed before the rest of the output was saved.";
   } else {
@@ -36,11 +31,10 @@ export function interruptComputerCommandLog(command: ComputerCommandLog) {
 }
 
 export function shouldFollowComputerCommand(command: ComputerCommandLog) {
-  const { stdout, stderr, captureError } = command;
+  const { output, captureError } = command;
   return (
     isComputerCommandActive(command) ||
-    (!captureError &&
-      (stdout.nextOffset < stdout.availableThrough || stderr.nextOffset < stderr.availableThrough))
+    (!captureError && output.nextOffset < output.availableThrough)
   );
 }
 
@@ -65,8 +59,7 @@ export async function followComputerCommand(
     try {
       page = await read({
         id: current.job.id,
-        stdoutOffset: current.stdout.nextOffset,
-        stderrOffset: current.stderr.nextOffset,
+        offset: current.output.nextOffset,
         waitMs: 1_000,
       });
     } catch (error) {
@@ -76,8 +69,7 @@ export async function followComputerCommand(
     const next = {
       ...current,
       job: { ...page.job, command: current.job.command },
-      stdout: appendOutput(current.stdout, page.stdout),
-      stderr: appendOutput(current.stderr, page.stderr),
+      output: appendOutput(current.output, page.output),
     };
     if (!equalJson(current, next)) {
       if (!(await save(next))) return;

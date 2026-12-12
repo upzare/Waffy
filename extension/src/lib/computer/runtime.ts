@@ -497,7 +497,7 @@ export class ComputerRuntime {
         const job = this.#jobs.start(command, (signal) => this.#runningKernel(signal));
         if (command.target) {
           const target = command.target;
-          const initial = createComputerCommandLog(command, job);
+          const initial = createComputerCommandLog(command.command, job);
           void saveComputerCommandLog(target, initial, true)
             .then((count) => {
               if (!count) return;

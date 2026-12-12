@@ -30,23 +30,13 @@ export const COMPUTER_TOOLS = {
   }),
   runCommand: tool({
     description:
-      "Queue a command in a fresh shell as the guest user. Returns a job ID immediately and starts the guest if needed. Check the result with readJob.",
+      "Queue a command in a fresh shell in the guest user's home directory. Returns a job ID immediately and starts the guest if needed. Check the result with readJob.",
     inputSchema: z.object({
       command: z.string().min(1).max(60_000).describe("Command or script for /bin/sh -c."),
-      cwd: z
-        .string()
-        .min(1)
-        .max(4_096)
-        .optional()
-        .describe("Absolute working directory. Defaults to the guest user's home directory."),
-      pty: z
-        .boolean()
-        .optional()
-        .describe("Use a terminal for interactive programs and combine stdout and stderr."),
       keepStdinOpen: z
         .boolean()
         .optional()
-        .describe("Keep the job's input pipe open for writeJob."),
+        .describe("Connect stdin to the terminal for interactive jobs and writeJob."),
     }),
   }),
   listJobs: tool({
@@ -55,17 +45,16 @@ export const COMPUTER_TOOLS = {
   }),
   readJob: tool({
     description:
-      "Read a job's output, status, and exit code. Pass each stream's nextOffset as stdoutOffset or stderrOffset. Set waitMs to wait for output or a status change.",
+      "Read a job's terminal output, status, and exit code. Pass output.nextOffset as offset to read new output. Set waitMs to wait for output or a status change.",
     inputSchema: z.object({
       id: jobId,
-      stdoutOffset: z.number().int().nonnegative().optional(),
-      stderrOffset: z.number().int().nonnegative().optional(),
+      offset: z.number().int().nonnegative().optional(),
       waitMs: z.number().int().min(0).max(5_000).optional(),
     }),
   }),
   writeJob: tool({
     description:
-      "Send input to a job's terminal or open input pipe. Include a newline to submit a line. Set eof to close the pipe or send Ctrl+D to the terminal.",
+      "Send input to a job started with keepStdinOpen. Include a newline to submit a line. Set eof to send Ctrl+D.",
     inputSchema: z.object({
       id: jobId,
       data: z.string().max(16_384).optional(),
@@ -186,7 +175,7 @@ export function createComputerToolSession(signal: AbortSignal, tracker?: Compute
         (error) => {
           signal.throwIfAborted();
           tracker?.onCommand(
-            createComputerCommandLog(input, {
+            createComputerCommandLog(input.command, {
               id: crypto.randomUUID(),
               command: input.command,
               phase: "failed",
@@ -197,7 +186,7 @@ export function createComputerToolSession(signal: AbortSignal, tracker?: Compute
           throw error;
         }
       );
-      tracker?.onCommand(createComputerCommandLog(input, job));
+      tracker?.onCommand(createComputerCommandLog(input.command, job));
       return job;
     });
   }

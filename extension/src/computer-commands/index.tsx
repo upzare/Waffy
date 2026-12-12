@@ -60,8 +60,8 @@ function TerminalLog({
   log: ComputerCommandLog;
   onResize?: ResizeComputerTerminal;
 }) {
-  const { job, cwd, pty, stdout, stderr, captureError } = log;
-  const liveTerminal = pty && isComputerCommandActive(log);
+  const { job, output, captureError } = log;
+  const active = isComputerCommandActive(log);
   const error = captureError || job.error;
 
   return (
@@ -69,7 +69,6 @@ function TerminalLog({
       <div className="flex min-w-0 items-start gap-2 rounded-md bg-surface-2 px-3 py-2">
         <CommandStatus log={log} />
         <pre className="min-w-0 flex-1 font-mono text-sm leading-6 wrap-anywhere whitespace-pre-wrap">
-          <span className="text-text-secondary">{cwd ?? "~"} </span>
           <span aria-hidden className="text-green">
             ${" "}
           </span>
@@ -77,17 +76,16 @@ function TerminalLog({
         </pre>
       </div>
       <div className="mt-1 space-y-1 pr-3 pl-9">
-        {(stdout.truncated || stderr.truncated) && (
+        {output.truncated && (
           <p className="font-mono text-xs text-text-secondary">Earlier output was truncated.</p>
         )}
-        {(stdout.text || liveTerminal) && (
+        {(output.text || active) && (
           <OutputTerminal
-            output={stdout}
-            pty={pty}
-            onResize={liveTerminal && onResize ? (size) => onResize(job.id, size) : undefined}
+            output={output}
+            active={active}
+            onResize={active && onResize ? (size) => onResize(job.id, size) : undefined}
           />
         )}
-        {stderr.text && <OutputTerminal output={stderr} stderr />}
         {error && (
           <p role="alert" className="font-mono text-sm wrap-anywhere text-red">
             {error}

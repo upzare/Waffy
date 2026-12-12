@@ -34,8 +34,6 @@ export type ComputerStatus = Omit<ComputerState, "tailnet">;
 
 export interface RunCommand {
   command: string;
-  cwd?: string;
-  pty?: boolean;
   keepStdinOpen?: boolean;
 }
 
@@ -52,7 +50,6 @@ export interface ComputerJob {
   exitCode?: number;
   signal?: number;
   error?: string;
-  terminalSize?: PtySize;
 }
 
 export type ResizeComputerTerminal = (jobId: string, size: PtySize) => void;
@@ -66,8 +63,7 @@ export interface JobOutput {
 
 export interface ReadJob {
   id: string;
-  stdoutOffset?: number;
-  stderrOffset?: number;
+  offset?: number;
   waitMs?: number;
 }
 
@@ -76,7 +72,7 @@ export interface ReadConsole {
   waitMs?: number;
 }
 
-export type JobResult = { job: ComputerJob; stdout: JobOutput; stderr: JobOutput };
+export type JobResult = { job: ComputerJob; output: JobOutput };
 export type JobSignal = "SIGINT" | "SIGTERM" | "SIGKILL";
 
 export type DiskStatus = {
