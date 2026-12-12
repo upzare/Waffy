@@ -2,6 +2,7 @@ import Dexie, { liveQuery, type EntityTable } from "dexie";
 import type { Conversation, Message, StoredSkill } from "@/types";
 import { interruptComputerCommandLog, type ComputerCommandLog } from "./computer/command-log";
 import type { ComputerCommandTarget } from "./computer/protocol";
+import type { SharedFolderHandle } from "./computer/shared-folder";
 
 export interface StoredMemory {
   id: string;
@@ -15,6 +16,7 @@ class WaffyDB extends Dexie {
   conversations!: EntityTable<Conversation, "id">;
   memories!: EntityTable<StoredMemory, "id">;
   skills!: EntityTable<StoredSkill, "id">;
+  sharedFolders!: EntityTable<{ id: string; directory: SharedFolderHandle }, "id">;
 
   constructor() {
     super("WaffyDB");
@@ -26,6 +28,9 @@ class WaffyDB extends Dexie {
     });
     this.version(3).stores({
       skills: "id, &name",
+    });
+    this.version(4).stores({
+      sharedFolders: "id",
     });
   }
 }

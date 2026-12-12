@@ -37,11 +37,12 @@ import {
   type ComputerSettings,
   type ComputerSettingsChange,
 } from "@/lib/computer/config";
-import { useComputerLimits, useComputerRecord } from "@/lib/computer/hooks";
+import { useComputerConnection, useComputerLimits, useComputerRecord } from "@/lib/computer/hooks";
 import { computerSettingsUrl } from "@/lib/computer/protocol";
 import { errorMessage } from "@/lib/errors";
 import { ComputeFields, ComputerCard, NetworkFields } from "@/settings/components/computer-fields";
 import { CustomApiModelFields } from "@/settings/components/custom-api";
+import { SharedFolderSettings } from "@/settings/components/shared-folder";
 import type {
   ApiKeys,
   CatalogModel,
@@ -54,9 +55,10 @@ import type {
 import FeatureStory from "./feature-story";
 import { initAnalytics } from "@/lib/posthog";
 
-const STEPS = ["Welcome", "Provider", "Connect", "Model", "Computer", "Finish"] as const;
+const STEPS = ["Welcome", "Provider", "Connect", "Model", "Computer", "Shared folder", "Finish"] as const;
 const modelStep = STEPS.indexOf("Model");
 const computerStep = STEPS.indexOf("Computer");
+const sharedFolderStep = STEPS.indexOf("Shared folder");
 const finishStep = STEPS.indexOf("Finish");
 
 const BROWSER_AI_STATUS_LABELS: Record<BrowserAIStatus, string> = {
@@ -165,6 +167,7 @@ const Onboarding = () => {
   const [downloadProgress, setDownloadProgress] = useState(0);
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
+  const [sharingFolder, setSharingFolder] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [launchError, setLaunchError] = useState("");
@@ -329,7 +332,7 @@ const Onboarding = () => {
   };
 
   const goNext = () => {
-    if (!canContinue) return;
+    if (!canContinue || sharingFolder) return;
     if (step === computerStep && computer && limits) {
       try {
         validateComputer(computer, limits);
@@ -427,6 +430,9 @@ const Onboarding = () => {
                       changeComputer={changeComputer}
                     />
                   ) : null}
+                  {step === sharedFolderStep && (
+                    <SharedFolderStep pending={sharingFolder} setPending={setSharingFolder} />
+                  )}
                   {step === finishStep && provider ? (
                     <FinishStep
                       provider={provider}
@@ -446,7 +452,7 @@ const Onboarding = () => {
                 <button
                   type="button"
                   className={pillSecondary}
-                  disabled={saving}
+                  disabled={saving || sharingFolder}
                   onClick={() => {
                     setSaveError(null);
                     setStep((current) => current - 1);
@@ -466,7 +472,7 @@ const Onboarding = () => {
                 <button
                   type="button"
                   className={pillPrimary}
-                  disabled={!canContinue || saving}
+                  disabled={!canContinue || saving || sharingFolder}
                   onClick={goNext}
                 >
                   {saving
@@ -985,6 +991,49 @@ const ComputerStep = ({
   );
 };
 
+function SharedFolderStep({
+  pending,
+  setPending,
+}: {
+  pending: boolean;
+  setPending: (pending: boolean) => void;
+}) {
+  const { connection, state, error: connectionError } = useComputerConnection();
+  const [actionError, setActionError] = useState("");
+  const busy = pending || state?.phase === "starting" || state?.phase === "stopping";
+
+  async function run(action: () => Promise<unknown>) {
+    if (busy) return;
+    setPending(true);
+    setActionError("");
+    try {
+      await action();
+    } catch (error) {
+      setActionError(errorMessage(error, "Could not update the shared folder."));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <div>
+      <StepHeading
+        eyebrow="Optional"
+        title="Configure Shared Folder"
+        body="Choose a folder to share with Waffy's Computer."
+      />
+      <div className="mt-8">
+        <SharedFolderSettings connection={connection} state={state} run={run} busy={busy} />
+        {(actionError || connectionError) && (
+          <p role="alert" className="text-sm text-red">
+            {actionError || connectionError}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
 const FinishStep = ({
   provider,
   model,
@@ -1002,7 +1051,7 @@ const FinishStep = ({
   return (
     <div>
       <StepHeading
-        eyebrow="06 · Finish"
+        eyebrow="07 · Finish"
         title="Turn on what you need."
         body="Pick the features you want Waffy to use. You can change them anytime in settings."
       />

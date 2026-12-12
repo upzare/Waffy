@@ -1,5 +1,6 @@
 import type { DisplayFrame, PtySize, TailscaleStatus, UsbDeviceKey } from "unkernel/web";
 import type { ComputerSettings, SerialKey } from "./config";
+import type { SharedFolderHandle } from "./shared-folder";
 
 export const computerHost = "vm-host.html";
 export const computerPort = "waffy-computer:";
@@ -8,6 +9,7 @@ export const computerCommandsPage = "/commands.html";
 export const computerConsolePage = "/console.html";
 export const computerDisplayPage = "/display.html";
 export const computerPreviewPage = "/preview.html";
+export const sharedFolderPath = "/mnt/waffy";
 
 export const powerActions = ["start", "stop", "reboot"] as const;
 export type PowerAction = (typeof powerActions)[number];
@@ -27,10 +29,12 @@ export interface ComputerState {
   needsReboot?: boolean;
   error?: string;
   diskNotice?: string;
+  sharedFolderMounted?: boolean;
+  sharedFolderError?: string;
   tailnet?: Pick<TailscaleStatus, "state" | "authURL" | "exitNode" | "exitNodes" | "error">;
 }
 
-export type ComputerStatus = Omit<ComputerState, "tailnet">;
+export type ComputerStatus = Omit<ComputerState, "tailnet" | "sharedFolderError">;
 
 export interface RunCommand {
   command: string;
@@ -106,6 +110,8 @@ interface Commands {
   "disk-import": [{ file: Blob }, void];
   "disk-reset": [object, void];
   "disk-sync": [object, void];
+  "shared-folder-set": [{ directory?: SharedFolderHandle }, void];
+  "shared-folder-reconnect": [object, void];
   "tailnet-logout": [object, void];
   "retry-media": [object, void];
   "device-status": [object, DeviceStatus];
