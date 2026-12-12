@@ -14,7 +14,6 @@ import {
 import {
   powerActions,
   previewPath,
-  sharedFolderPath,
   type CommandResult,
   type ComputerCommand,
   type ComputerInput,
@@ -26,10 +25,9 @@ import {
 } from "./protocol";
 import { unkernel } from "./sdk";
 import { Devices } from "./devices";
-import { directoryFilesystem } from "./directory-filesystem";
+import { readGuestFile } from "./file-export";
 import { ComputerJobs } from "./jobs";
 import { bootComputer } from "./kernel";
-import { loadSharedFolder, saveSharedFolder, verifySharedFolder } from "./shared-folder";
 import { ComputerStorage } from "./storage";
 import { TerminalOutput, waitForOutputChange } from "./terminal-output";
 
@@ -39,6 +37,7 @@ export type ViewRole =
 export interface Client {
   role: ViewRole;
   port?: number;
+  signal: AbortSignal;
   channelName: string;
   send(event: HostEvent): void;
   consoleBoot?: number;
@@ -107,22 +106,6 @@ async function guestPage(vm: WorkerKernel, port: number, path: string) {
     body: new Blob(parts, { type: contentType }),
     location: response.headers.get("Location") ?? undefined,
   };
-}
-
-async function mountSavedSharedFolder(vm: WorkerKernel, timeout?: number) {
-  let sharedFolderError: string | undefined;
-  try {
-    const directory = await loadSharedFolder();
-    if (directory) {
-      await verifySharedFolder(directory);
-      if (!vm.mounts.get(sharedFolderPath)?.mounted) {
-        await vm.mount(sharedFolderPath, directoryFilesystem(directory), { timeout });
-      }
-    }
-  } catch (error) {
-    sharedFolderError = errorMessage(error, "Could not mount the shared folder.");
-  }
-  return { sharedFolderMounted: Boolean(vm.mounts.get(sharedFolderPath)?.mounted), sharedFolderError };
 }
 
 export class ComputerRuntime {
@@ -214,11 +197,8 @@ export class ComputerRuntime {
   }
 
   #publicStatus() {
-    const { tailnet, sharedFolderError, ...rest } = this.#state;
-    return {
-      ...rest,
-      sharedFolderMounted: Boolean(this.#running?.vm.mounts.get(sharedFolderPath)?.mounted),
-    };
+    const { tailnet, ...rest } = this.#state;
+    return rest;
   }
 
   #serialize<T>(work: () => Promise<T>) {
@@ -242,8 +222,6 @@ export class ComputerRuntime {
       tailnet: undefined,
       needsReboot: false,
       hardware: undefined,
-      sharedFolderMounted: false,
-      sharedFolderError: undefined,
     });
     const kernel = this.#start(controller.signal)
       .catch((error) => {
@@ -301,22 +279,12 @@ export class ComputerRuntime {
       },
     });
     const { vm } = runtime;
-    let sharedFolder;
     try {
       signal.throwIfAborted();
       if (settings.storage.persistent && !vm.disks[0]?.persistent) {
         throw new Error(
           vm.disks[0]?.notice ?? "The computer could not attach its persistent storage."
         );
-      }
-      const cancelled = Promise.withResolvers<never>();
-      const cancel = () => cancelled.reject(signal.reason);
-      signal.addEventListener("abort", cancel, { once: true });
-      try {
-        sharedFolder = await Promise.race([mountSavedSharedFolder(vm, 60_000), cancelled.promise]);
-        signal.throwIfAborted();
-      } finally {
-        signal.removeEventListener("abort", cancel);
       }
     } catch (error) {
       await vm.stop();
@@ -335,7 +303,6 @@ export class ComputerRuntime {
     this.#publish({
       phase: "running",
       bootId: this.#bootSerial,
-      ...sharedFolder,
       hardware: {
         cpus: vm.stats().cpus,
         memoryMiB: vm.memoryMiB,
@@ -381,8 +348,6 @@ export class ComputerRuntime {
       hardware: undefined,
       tailnet: undefined,
       needsReboot: false,
-      sharedFolderMounted: false,
-      sharedFolderError: undefined,
     });
   }
 
@@ -468,12 +433,6 @@ export class ComputerRuntime {
   async request(client: Client, command: ComputerCommand): Promise<CommandResult> {
     await this.#initialize();
     if (client.role === "agent") return this.#agent(client, command);
-    if (
-      (client.role === "settings" || client.role === "setup") &&
-      (command.type === "shared-folder-set" || command.type === "shared-folder-reconnect")
-    ) {
-      return this.#configureSharedFolder(command);
-    }
     if (client.role === "settings") return this.#settings(client, command);
     if (client.role === "setup" && command.type === "power" && command.action === "start") {
       await this.#runningKernel();
@@ -563,6 +522,8 @@ export class ComputerRuntime {
           previewUrl: previewPath(command.port, command.path),
         };
       }
+      case "computer-export-file":
+        return readGuestFile(this.#requireRunning().vm, command.path, client.signal);
       default:
         throw new Error("This action is unavailable to the computer agent.");
     }
@@ -637,51 +598,6 @@ export class ComputerRuntime {
       link.close();
       throw error;
     }
-  }
-
-  #configureSharedFolder(command: Extract<ComputerCommand, { type: "shared-folder-set" | "shared-folder-reconnect" }>) {
-    return this.#serialize(async () => {
-      if (this.#state.phase === "starting" || this.#state.phase === "stopping") {
-        throw new Error("Wait for the computer to finish starting or stopping.");
-      }
-      const vm = this.#running?.vm;
-      if (command.type === "shared-folder-set") {
-        const { directory } = command;
-        if (directory !== undefined) {
-          if (!(directory instanceof FileSystemDirectoryHandle)) {
-            throw new Error("Choose a folder to share.");
-          }
-          await verifySharedFolder(directory);
-        }
-        const mount = vm?.mounts.get(sharedFolderPath);
-        const previous = mount?.mounted ? await loadSharedFolder() : undefined;
-        const unmount = mount?.mounted && !(directory && previous && await directory.isSameEntry(previous));
-        if (unmount) {
-          try {
-            await mount.unmount();
-          } catch (error) {
-            if (typeof error === "object" && error && "code" in error && error.code === "EBUSY") {
-              throw new Error("Close guest files and terminals using the shared folder, then try again.");
-            }
-            throw error;
-          }
-        }
-        try {
-          await saveSharedFolder(directory);
-        } catch (error) {
-          if (vm && unmount && this.#running?.vm === vm) {
-            const status = await mountSavedSharedFolder(vm);
-            if (this.#running?.vm === vm) this.#publish(status);
-          }
-          throw error;
-        }
-      }
-
-      if (vm && this.#running?.vm === vm) {
-        const status = await mountSavedSharedFolder(vm);
-        if (this.#running?.vm === vm) this.#publish(status);
-      }
-    });
   }
 
   async #settings(client: Client, command: ComputerCommand): Promise<CommandResult> {

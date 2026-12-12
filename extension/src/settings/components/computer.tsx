@@ -37,7 +37,6 @@ import {
 } from "./computer-fields";
 
 import { Action, DeviceControls, DiskControls, type Run } from "./computer-controls";
-import { SharedFolderSettings } from "./shared-folder";
 
 const phaseLabels = {
   stopped: "Powered off",
@@ -267,7 +266,6 @@ export default function ComputerSection({
           )}
           <DiskControls connection={connection} phase={phase} run={run} busy={busy} />
         </ComputerCard>
-        <SharedFolderSettings connection={connection} state={state} run={run} busy={busy} />
         <ComputerCard title="Boot" summary={`Bundled Unkernel ${kernelVersion}`}>
           <ComputerField
             label="Boot mode"

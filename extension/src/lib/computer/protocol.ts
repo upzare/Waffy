@@ -1,6 +1,5 @@
 import type { DisplayFrame, PtySize, TailscaleStatus, UsbDeviceKey } from "unkernel/web";
 import type { ComputerSettings, SerialKey } from "./config";
-import type { SharedFolderHandle } from "./shared-folder";
 
 export const computerHost = "vm-host.html";
 export const computerPort = "waffy-computer:";
@@ -9,7 +8,6 @@ export const computerCommandsPage = "/commands.html";
 export const computerConsolePage = "/console.html";
 export const computerDisplayPage = "/display.html";
 export const computerPreviewPage = "/preview.html";
-export const sharedFolderPath = "/mnt/waffy";
 
 export const powerActions = ["start", "stop", "reboot"] as const;
 export type PowerAction = (typeof powerActions)[number];
@@ -29,12 +27,10 @@ export interface ComputerState {
   needsReboot?: boolean;
   error?: string;
   diskNotice?: string;
-  sharedFolderMounted?: boolean;
-  sharedFolderError?: string;
   tailnet?: Pick<TailscaleStatus, "state" | "authURL" | "exitNode" | "exitNodes" | "error">;
 }
 
-export type ComputerStatus = Omit<ComputerState, "tailnet" | "sharedFolderError">;
+export type ComputerStatus = Omit<ComputerState, "tailnet">;
 
 export interface RunCommand {
   command: string;
@@ -92,6 +88,8 @@ export type DiskStatus = {
   attached: boolean;
 };
 export type GuestResponse = { status: number; contentType: string; body: Blob; location?: string };
+export const maxExportPathLength = 4_096;
+export type GuestFile = { filename: string; blob: Blob };
 export type DeviceSlot = { slot: number; label: string; attached: boolean; error?: string };
 export type DeviceStatus = { usb: DeviceSlot[]; serial: DeviceSlot[]; bluetooth: boolean };
 
@@ -110,8 +108,6 @@ interface Commands {
   "disk-import": [{ file: Blob }, void];
   "disk-reset": [object, void];
   "disk-sync": [object, void];
-  "shared-folder-set": [{ directory?: SharedFolderHandle }, void];
-  "shared-folder-reconnect": [object, void];
   "tailnet-logout": [object, void];
   "retry-media": [object, void];
   "device-status": [object, DeviceStatus];
@@ -136,6 +132,7 @@ interface Commands {
     { port: number; path: string },
     { status: number; contentType: string; text?: string; truncated: boolean; previewUrl: string },
   ];
+  "computer-export-file": [{ path: string }, GuestFile];
 }
 
 export type ComputerCommand = {

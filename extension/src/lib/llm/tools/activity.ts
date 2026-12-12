@@ -35,6 +35,8 @@ export function getToolActivityLabel(toolName: string): string {
       return "Sending signal to job...";
     case "fetchLocal":
       return "Checking guest server...";
+    case "shareFiles":
+      return "Preparing downloads...";
     default:
       return "Working...";
   }

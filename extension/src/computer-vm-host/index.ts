@@ -39,18 +39,20 @@ chrome.runtime.onConnect.addListener((port) => {
   }
 
   const channel = new BroadcastChannel(port.name);
-  let connected = true;
+  const controller = new AbortController();
+  const { signal } = controller;
   const client = {
     role,
     channelName: port.name,
     port: role === "preview" ? Number(url.searchParams.get("port")) : undefined,
+    signal,
     send(event: HostEvent) {
-      if (connected) channel.postMessage(event);
+      if (!signal.aborted) channel.postMessage(event);
     },
   };
   const detach = computer.connect(client);
   channel.onmessage = async ({ data }: MessageEvent<HostRequest>) => {
-    if (!connected || !data) return;
+    if (signal.aborted || !data) return;
     if ("id" in data) {
       try {
         client.send({
@@ -66,7 +68,7 @@ chrome.runtime.onConnect.addListener((port) => {
     }
   };
   port.onDisconnect.addListener(() => {
-    connected = false;
+    controller.abort();
     channel.close();
     detach();
   });

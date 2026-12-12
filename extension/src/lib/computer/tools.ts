@@ -2,10 +2,12 @@ import { tool } from "ai";
 import { z } from "zod";
 import { connectComputer, type ComputerConnection } from "./connection";
 import { createComputerCommandLog, type ComputerCommandLog } from "./command-log";
+import { startFileDownload } from "./file-download";
 import { openComputerTab } from "./tabs";
 import {
   computerConsolePage,
   computerDisplayPage,
+  maxExportPathLength,
   powerActions,
   type ComputerCommand,
   type ComputerCommandTarget,
@@ -115,6 +117,17 @@ export const COMPUTER_TOOLS = {
       path: z.string().max(4_096).describe("Path such as / or /health."),
     }),
   }),
+  shareFiles: tool({
+    description:
+      "Start normal Chrome downloads for requested guest files. Returns the downloads started and any errors.",
+    inputSchema: z.object({
+      paths: z
+        .array(z.string().startsWith("/").max(maxExportPathLength))
+        .min(1)
+        .max(32)
+        .describe("Absolute paths to files in the guest."),
+    }),
+  }),
 };
 
 export interface ComputerCommandTracker {
@@ -198,6 +211,24 @@ export function createComputerToolSession(signal: AbortSignal, tracker?: Compute
     });
   }
 
+  async function shareFiles({ paths }: { paths: string[] }): Promise<BrowserToolResult> {
+    const downloads: { id: number; filename: string }[] = [];
+    const errors: { path: string; error: string }[] = [];
+    for (const path of new Set(paths)) {
+      try {
+        const file = await request({ type: "computer-export-file", path });
+        downloads.push(await startFileDownload(file, signal));
+      } catch (error) {
+        signal.throwIfAborted();
+        errors.push({ path, error: errorMessage(error) });
+      }
+    }
+    return {
+      status: downloads.length ? "success" : "error",
+      message: JSON.stringify({ downloads, ...(errors.length > 0 && { errors }) }),
+    };
+  }
+
   return {
     handlers: {
       status: vmTool("computer-status"),
@@ -213,6 +244,7 @@ export function createComputerToolSession(signal: AbortSignal, tracker?: Compute
       openConsole: () => openView(computerConsolePage),
       openDisplay: () => openView(computerDisplayPage),
       fetchLocal: vmTool("computer-fetch"),
+      shareFiles,
     } satisfies Record<keyof typeof COMPUTER_TOOLS, ToolHandlers[string]>,
     close,
   };

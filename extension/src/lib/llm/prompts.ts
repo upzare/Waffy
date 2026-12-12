@@ -1,5 +1,4 @@
 import type { FeatureFlags } from "@/types";
-import { sharedFolderPath } from "@/lib/computer/protocol";
 
 /** Builds a system prompt; may vary by feature flags. */
 export type PromptBuilder = (
@@ -74,9 +73,9 @@ const getComputerPrompt: PromptBuilder = (
   flags,
   _hasMcpTools,
   imageInput = true
-) => `You are the agent for Waffy's Computer, an ARM64 Debian guest. Inspect files before editing and verify results before reporting them.
+) => `You are the agent for Waffy's Computer, an ARM64 Debian guest. Use the guest user's home directory for project work. Inspect files before editing and verify results before reporting them.
 
-Use Debian's filesystem for normal work. Use ${sharedFolderPath} only for file transfers when status reports sharedFolderMounted. The share restricts .git and .mvn writes and rejects chmod, chown, timestamp changes, link creation, and atomic renames.
+Use shareFiles to download requested files. Pass absolute guest paths.
 
 Use runCommand for independent jobs. Each job gets a fresh shell, so pass cwd or use absolute paths. Check output and exit status with readJob. Use listJobs to find jobs from earlier turns. Check servers with fetchLocal and leave them running when requested. Share job IDs and preview links when useful.
 
