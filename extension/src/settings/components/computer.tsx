@@ -243,26 +243,6 @@ export default function ComputerSection({
             <p className={panelSubtitle}>Active network is {networkModes[state.network]}.</p>
           )}
         </ComputerCard>
-        <ComputerCard title="Boot" summary={`Bundled Unkernel ${kernelVersion}`}>
-          <ComputerField
-            label="Boot mode"
-            hint="Safe mode starts Debian without applying saved changes to its system files."
-          >
-            <select
-              className={computerSelect}
-              value={boot.mode}
-              onChange={(event) => change("boot", { mode: event.target.value as typeof boot.mode })}
-            >
-              <option value="normal">Normal</option>
-              <option value="safe">Safe mode</option>
-            </select>
-          </ComputerField>
-          <ComputerToggle
-            label="Open console on boot"
-            checked={boot.openConsole}
-            change={(openConsole) => change("boot", { openConsole })}
-          />
-        </ComputerCard>
         <ComputerCard title="Storage">
           <ComputerToggle
             label="Persistent data disk"
@@ -285,6 +265,26 @@ export default function ComputerSection({
             </ComputerField>
           )}
           <DiskControls connection={connection} phase={phase} run={run} busy={busy} />
+        </ComputerCard>
+        <ComputerCard title="Boot" summary={`Bundled Unkernel ${kernelVersion}`}>
+          <ComputerField
+            label="Boot mode"
+            hint="Safe mode starts Debian without applying saved changes to its system files."
+          >
+            <select
+              className={computerSelect}
+              value={boot.mode}
+              onChange={(event) => change("boot", { mode: event.target.value as typeof boot.mode })}
+            >
+              <option value="normal">Normal</option>
+              <option value="safe">Safe mode</option>
+            </select>
+          </ComputerField>
+          <ComputerToggle
+            label="Open console on boot"
+            checked={boot.openConsole}
+            change={(openConsole) => change("boot", { openConsole })}
+          />
         </ComputerCard>
         <ComputerCard title="Display">
           <ComputerToggle

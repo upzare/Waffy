@@ -25,7 +25,7 @@ interface McpTurnOptions {
 
 export const getMcpProviders = tool({
   description:
-    "List the names and endpoint URLs of enabled MCP servers in Waffy settings. Use this when asked which MCP servers or tools are available, or to find the provider for a service-specific task.",
+    "List enabled MCP servers and endpoint URLs on request. An empty list means none are enabled.",
   inputSchema: z.object({}),
   execute: async () => {
     const servers = await listMcpServers();

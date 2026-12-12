@@ -8,6 +8,7 @@ export const computerCommandsPage = "/commands.html";
 export const computerConsolePage = "/console.html";
 export const computerDisplayPage = "/display.html";
 export const computerPreviewPage = "/preview.html";
+export const sharedFolderPath = "/mnt/shared";
 
 export const powerActions = ["start", "stop", "reboot"] as const;
 export type PowerAction = (typeof powerActions)[number];
@@ -34,8 +35,6 @@ export type ComputerStatus = Omit<ComputerState, "tailnet">;
 
 export interface RunCommand {
   command: string;
-  cwd?: string;
-  pty?: boolean;
   keepStdinOpen?: boolean;
 }
 
@@ -52,7 +51,6 @@ export interface ComputerJob {
   exitCode?: number;
   signal?: number;
   error?: string;
-  terminalSize?: PtySize;
 }
 
 export type ResizeComputerTerminal = (jobId: string, size: PtySize) => void;
@@ -66,8 +64,7 @@ export interface JobOutput {
 
 export interface ReadJob {
   id: string;
-  stdoutOffset?: number;
-  stderrOffset?: number;
+  offset?: number;
   waitMs?: number;
 }
 
@@ -76,7 +73,7 @@ export interface ReadConsole {
   waitMs?: number;
 }
 
-export type JobResult = { job: ComputerJob; stdout: JobOutput; stderr: JobOutput };
+export type JobResult = { job: ComputerJob; output: JobOutput };
 export type JobSignal = "SIGINT" | "SIGTERM" | "SIGKILL";
 
 export type DiskStatus = {
@@ -88,6 +85,8 @@ export type DiskStatus = {
   attached: boolean;
 };
 export type GuestResponse = { status: number; contentType: string; body: Blob; location?: string };
+export const maxExportPathLength = 4_096;
+export type GuestFile = { filename: string; blob: Blob };
 export type DeviceSlot = { slot: number; label: string; attached: boolean; error?: string };
 export type DeviceStatus = { usb: DeviceSlot[]; serial: DeviceSlot[]; bluetooth: boolean };
 
@@ -130,6 +129,8 @@ interface Commands {
     { port: number; path: string },
     { status: number; contentType: string; text?: string; truncated: boolean; previewUrl: string },
   ];
+  "computer-export-file": [{ path: string }, GuestFile];
+  "computer-mount-folder": [{ directory: FileSystemDirectoryHandle }, void];
 }
 
 export type ComputerCommand = {
@@ -146,6 +147,7 @@ export type ComputerInput =
 export type HostRequest = { id: number; command: ComputerCommand } | ComputerInput;
 export type HostEvent =
   | { type: "state"; state: ComputerState }
+  | { type: "folder-closed" }
   | { type: "console"; text: string }
   | { type: "reply"; id: number; value?: CommandResult; error?: string };
 

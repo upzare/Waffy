@@ -10,7 +10,7 @@ const Hero: React.FC<HeroProps> = ({ hidden, pinnedPrompts, onPromptClick }) => 
   }
 
   return (
-    <div className="relative z-10 flex flex-col items-center justify-start overflow-auto bg-transparent transition-all duration-500 ease-out py-[4vh]">
+    <div className="relative z-10 flex min-h-0 flex-1 flex-col items-center justify-start overflow-auto bg-transparent transition-all duration-500 ease-out py-[4vh]">
       <div className="w-full text-center">
         <h1 className="text-[1.75rem] font-extrabold">What can I do for you?</h1>
 

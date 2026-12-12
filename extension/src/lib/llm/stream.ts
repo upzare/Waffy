@@ -18,6 +18,7 @@ import {
   MEMORY_INSTRUCTIONS,
   EXECUTION_MEMORY_INSTRUCTIONS,
   SKILL_INSTRUCTIONS,
+  withSharedFolderInstructions,
 } from "./prompts";
 import { withSkillInstructions } from "./messages";
 import { createToolExecutor } from "./tools/execute";
@@ -39,6 +40,7 @@ interface StreamResponseOptions {
   onToolActivity?: (label: string | null) => void;
   onMcpUnavailable?: (message: string) => void;
   computerCommandTracker?: ComputerCommandTracker;
+  isFolderShared?: () => boolean;
 }
 
 type StageEvent =
@@ -85,6 +87,7 @@ export async function* streamResponse({
   onToolActivity,
   onMcpUnavailable,
   computerCommandTracker,
+  isFolderShared,
 }: StreamResponseOptions): AsyncGenerator<StageEvent> {
   const config = MODES[mode];
   const access = STAGE_TOOL_ACCESS[mode];
@@ -112,7 +115,7 @@ export async function* streamResponse({
 
   try {
     const memoryInstructions = automation ? EXECUTION_MEMORY_INSTRUCTIONS : MEMORY_INSTRUCTIONS;
-    const instructions = [
+    const baseInstructions = [
       config.prompt(flags, Boolean(mcp), imageInput),
       ...(skill ? [SKILL_INSTRUCTIONS] : []),
       ...(mcp ? [MCP_INSTRUCTIONS] : []),
@@ -153,6 +156,9 @@ export async function* streamResponse({
       const controller = new AbortController();
       const streamSignal = AbortSignal.any([abortSignal, controller.signal]);
       const browserSessions = provider === "browser-ai" ? createBrowserAISessionHooks() : undefined;
+      const instructions = computer && isFolderShared?.()
+        ? withSharedFolderInstructions(baseInstructions)
+        : baseInstructions;
       let checkpoint: Parameters<PrepareStepFunction<ToolSet>>[0] | undefined;
       const result = streamText({
         ...options,
