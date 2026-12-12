@@ -20,32 +20,32 @@ const jobId = z.uuid().describe("Job ID from runCommand or listJobs.");
 
 export const COMPUTER_TOOLS = {
   status: tool({
-    description: "Get the guest's power state, hardware, network, and startup errors.",
+    description: "Check guest power, hardware, network and startup errors.",
     inputSchema: z.object({}),
   }),
   power: tool({
     description:
-      "Start, stop, or reboot the guest. Reboot to apply saved hardware or network settings.",
+      "Change guest power. Reboot to apply saved hardware or network changes.",
     inputSchema: z.object({ action: z.enum(powerActions) }),
   }),
   runCommand: tool({
     description:
-      "Queue a command in a fresh shell in the guest user's home directory. Returns a job ID immediately and starts the guest if needed. Check the result with readJob.",
+      "Start a fresh shell job in the guest home, booting if needed. Returns a job ID for readJob.",
     inputSchema: z.object({
-      command: z.string().min(1).max(60_000).describe("Command or script for /bin/sh -c."),
+      command: z.string().min(1).max(60_000).describe("Guest /bin/sh script."),
       keepStdinOpen: z
         .boolean()
         .optional()
-        .describe("Connect stdin to the terminal for interactive jobs and writeJob."),
+        .describe("Enable writeJob for interactive input."),
     }),
   }),
   listJobs: tool({
-    description: "List active and recent jobs with their IDs and statuses.",
+    description: "Find IDs and states of recent or active jobs.",
     inputSchema: z.object({}),
   }),
   readJob: tool({
     description:
-      "Read a job's terminal output, status, and exit code. Pass output.nextOffset as offset to read new output. Set waitMs to wait for output or a status change.",
+      "Read output, status and exit code. Resume at output.nextOffset. Use waitMs to wait for changes.",
     inputSchema: z.object({
       id: jobId,
       offset: z.number().int().nonnegative().optional(),
@@ -54,7 +54,7 @@ export const COMPUTER_TOOLS = {
   }),
   writeJob: tool({
     description:
-      "Send input to a job started with keepStdinOpen. Include a newline to submit a line. Set eof to send Ctrl+D.",
+      "Write to a job with open stdin. Newline submits a line. eof sends Ctrl+D.",
     inputSchema: z.object({
       id: jobId,
       data: z.string().max(16_384).optional(),
@@ -63,12 +63,12 @@ export const COMPUTER_TOOLS = {
   }),
   signalJob: tool({
     description:
-      "Cancel a queued job or send a signal to a running job. Check whether it exited with readJob.",
+      "Cancel a queued job or signal a running job. Verify exit with readJob.",
     inputSchema: z.object({ id: jobId, signal: z.enum(["SIGINT", "SIGTERM", "SIGKILL"]) }),
   }),
   readConsole: tool({
     description:
-      "Read recent output from the shared console. Pass the returned nextOffset as offset to read new output.",
+      "Read shared console output. Resume at nextOffset.",
     inputSchema: z.object({
       offset: z.number().int().nonnegative().optional(),
       waitMs: z
@@ -77,44 +77,44 @@ export const COMPUTER_TOOLS = {
         .min(0)
         .max(5_000)
         .optional()
-        .describe("Wait for new output if you control the console."),
+        .describe("Wait for output while in control."),
     }),
   }),
   controlConsole: tool({
     description:
-      "Take control of the shared console or release it to the user. Taking control starts the guest if needed, pauses user input, and returns recent output.",
+      "Take or release the shared shell. Taking control boots if needed, pauses user input and returns recent output.",
     inputSchema: z.object({ action: z.enum(["take", "release"]) }),
   }),
   writeConsole: tool({
     description:
-      "Send text or keystrokes to the shared console after taking control. Include a newline to submit a command.",
+      "Type in the shared shell after taking control. Include a newline to submit.",
     inputSchema: z.object({ text: z.string().min(1).max(16_384) }),
   }),
   openConsole: tool({
-    description: "Open the shared console in a browser tab.",
+    description: "Show the shared terminal in a tab.",
     inputSchema: z.object({}),
   }),
   openDisplay: tool({
-    description: "Open the guest's display in a browser tab.",
+    description: "Show the guest desktop in a tab.",
     inputSchema: z.object({}),
   }),
   fetchLocal: tool({
     description:
-      "Fetch a path from an HTTP server inside the guest. Returns the HTTP status, preview link, and a short text response when available.",
+      "Check a guest HTTP server. Returns status, preview link and available text.",
     inputSchema: z.object({
       port: z.number().int().min(1).max(65_535),
-      path: z.string().max(4_096).describe("Path such as / or /health."),
+      path: z.string().max(4_096).describe("HTTP path, e.g. /health."),
     }),
   }),
   shareFiles: tool({
     description:
-      "Start normal Chrome downloads for requested guest files. Returns the downloads started and any errors.",
+      "Download requested guest files in Chrome. Check per-file errors.",
     inputSchema: z.object({
       paths: z
         .array(z.string().startsWith("/").max(maxExportPathLength))
         .min(1)
         .max(32)
-        .describe("Absolute paths to files in the guest."),
+        .describe("Absolute guest file paths."),
     }),
   }),
 };
