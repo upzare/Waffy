@@ -10,7 +10,6 @@ type ToolCall = TypedToolCall<ToolSet>;
 interface ToolExecutorOptions {
   handlers?: ToolHandlers;
   automation: boolean;
-  imageInput: boolean;
   screenshotsAsUserMessages: boolean;
   mcp?: Awaited<ReturnType<typeof openMcpTurn>>;
   abortSignal: AbortSignal;
@@ -56,7 +55,6 @@ function attachScreenshot(
 export function createToolExecutor({
   handlers,
   automation,
-  imageInput,
   screenshotsAsUserMessages,
   mcp,
   abortSignal,
@@ -78,11 +76,6 @@ export function createToolExecutor({
         if (mcpOutput === undefined) throw new Error("No handler registered for " + call.toolName);
         if (automation) onToolActivity?.(null);
         results.push(toolResult(call, mcpOutput));
-        continue;
-      }
-
-      if (!imageInput && call.toolName === "fetchScreen") {
-        results.push(toolResult(call, "The selected model cannot process screenshots."));
         continue;
       }
 

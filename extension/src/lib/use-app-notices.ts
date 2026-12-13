@@ -8,7 +8,7 @@ import { getStageConfig } from "./llm/model";
 import { modelNotices } from "./llm/model-notices";
 import { hasApiKey, PROVIDERS } from "./llm/providers";
 import { useModelCatalog } from "./llm/use-model-catalog";
-import type { ApiKeys, AppSettings, StageId } from "@/types";
+import type { AppSettings, StageId } from "@/types";
 
 export function useAppNotices(
   settings: AppSettings | undefined,
@@ -17,12 +17,11 @@ export function useAppNotices(
     models?: NoticeAction;
     computer?: NoticeAction;
     stages?: readonly StageId[];
-    draftApiKeys?: ApiKeys;
   } = {}
 ) {
   const [browserAI, setBrowserAI] = useState<BrowserAIInfo>();
   const computer = useComputerConnection();
-  const apiKeys = options.draftApiKeys ?? settings?.apiKeys;
+  const apiKeys = settings?.apiKeys;
   const stageProviders =
     settings &&
     options.stages?.map((stage) => getStageConfig(settings.settings.models, stage).provider);
@@ -61,7 +60,7 @@ export function useAppNotices(
       ...modelNotices(settings, browserAI, {
         action: options.models,
         stages: options.stages,
-        catalog: catalogState.catalog,
+        catalog: catalogState.status === "loading" ? undefined : catalogState.catalog,
       }),
       ...computerNotices(computer.state, record, error, computer.error, options.computer),
     ],

@@ -45,10 +45,18 @@ export const MODEL_STAGE_LABELS: Record<StageId, string> = {
   step: "Step Model",
 };
 
-const STAGES_REQUIRING_TOOLS: readonly StageId[] = ["chat", "computer", "t2", "t3"];
+const STAGES_REQUIRING_TOOLS: readonly StageId[] = ["chat", "computer", "t1", "t2", "t3"];
+
+export function missingModelSupport(stage: StageId, capabilities?: ModelCapabilities) {
+  const needsTools = STAGES_REQUIRING_TOOLS.includes(stage) && !canCallTools(capabilities);
+  const needsImage = stage === "t2" && !capabilities?.input.includes("image");
+  if (needsImage && needsTools) return "image input and tool calling";
+  if (needsImage) return capabilities ? "image input" : "verified image input";
+  if (needsTools) return "tool calling";
+}
 
 export function supportsModelStage(stage: StageId, capabilities?: ModelCapabilities): boolean {
-  return !STAGES_REQUIRING_TOOLS.includes(stage) || canCallTools(capabilities);
+  return !missingModelSupport(stage, capabilities);
 }
 
 export function getStageConfig(
