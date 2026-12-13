@@ -11,12 +11,13 @@ const FEATURE_STAGES: Partial<Record<keyof FeatureFlags, StageId[]>> = {
   featureAutomation: ["t1", "t2", "t3", "step"],
 };
 
-/** Message modes that require a feature flag. `base` is always available. */
+/** Message modes that require a feature flag. */
 const MODE_FLAGS: Partial<Record<MessageMode, keyof FeatureFlags>> = {
   automate: "featureAutomation",
 };
 
-export const MODE_LABELS: Partial<Record<MessageMode, string>> = {
+export const MODE_LABELS: Record<MessageMode, string> = {
+  chat: "Chat",
   automate: "Automation",
   computer: "Computer",
 };

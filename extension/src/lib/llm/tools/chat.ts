@@ -1,7 +1,7 @@
 import { tool } from "ai";
 import { z } from "zod";
 
-export const BASE_TOOLS = {
+export const CHAT_TOOLS = {
   getPageInfo: tool({
     description: "Read the active tab's URL, title and load status.",
     inputSchema: z.object({}),

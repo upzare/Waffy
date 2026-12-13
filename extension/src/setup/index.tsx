@@ -147,7 +147,7 @@ const Onboarding = () => {
     provider !== null && isCloudProvider(provider)
   );
   const models = provider
-    ? getCatalogModels(catalog, provider).filter((model) => supportsModelStage("base", model))
+    ? getCatalogModels(catalog, provider).filter((model) => supportsModelStage("chat", model))
     : [];
   let model = models.find(({ id }) => id === selectedModelId)?.id ?? models[0]?.id ?? "";
   if (provider === "custom") model = customApi.model.id;
@@ -156,7 +156,7 @@ const Onboarding = () => {
   const modelReady =
     Boolean(model.trim()) &&
     (provider !== "custom" ||
-      (supportsModelStage("base", customApi.model) && !customApiModelError(customApi)));
+      (supportsModelStage("chat", customApi.model) && !customApiModelError(customApi)));
   const [featureSearch, setFeatureSearch] = useState(DEFAULT_FEATURES.featureSearch);
   const [featureAutomation, setFeatureAutomation] = useState(DEFAULT_FEATURES.featureAutomation);
   const [featureMemory, setFeatureMemory] = useState(DEFAULT_FEATURES.featureMemory);

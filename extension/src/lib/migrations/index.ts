@@ -2,6 +2,7 @@ import type { CustomApiConfig, ModelConfig, Settings } from "@/types";
 import { migrateCustomApiModel } from "./migrate-custom-api-model";
 import { removeSearchAndResearchSettings } from "./remove-search-and-research-settings";
 import { removeTitleAndMemoryModels } from "./remove-title-and-memory-models";
+import { renameBaseStage } from "./rename-base-stage";
 import { renameOutputStage } from "./rename-output-stage";
 
 export type StoredSettings = Partial<Omit<Settings, "models" | "customApi">> & {
@@ -15,6 +16,7 @@ const settingsMigrations: readonly ((settings: StoredSettings) => StoredSettings
   removeTitleAndMemoryModels,
   removeSearchAndResearchSettings,
   migrateCustomApiModel,
+  renameBaseStage,
 ];
 
 export function applySettingsMigrations(settings: StoredSettings): StoredSettings {

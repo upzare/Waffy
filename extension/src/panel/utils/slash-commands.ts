@@ -1,12 +1,12 @@
 import type { FeatureFlags, Message, MessageMode } from "@/types";
 import { isModeEnabled } from "@/lib/features";
 
-export type SlashCommand = Exclude<MessageMode, "base">;
 export const NO_SLASH_COMMAND = -1;
 export const SLASH_MARKUP = "/[__display__](__id__)";
-type PromptCommand = { value: SlashCommand; start: number; end: number };
+type PromptCommand = { value: MessageMode; start: number; end: number };
 
-const SLASH_COMMANDS: { value: SlashCommand; description: string }[] = [
+const SLASH_COMMANDS: { value: MessageMode; description: string }[] = [
+  { value: "chat", description: "Ask Questions and Chat" },
   { value: "automate", description: "Run Browser Automation" },
   { value: "computer", description: "Work in Waffy's Computer" },
 ];
@@ -25,14 +25,30 @@ export function findSlashCommand(prompt: string, offset?: number): PromptCommand
   if (!match) return;
   const end = start + match[0].length;
   if (offset === undefined && end < prompt.length && !/\s/.test(prompt[end])) return;
-  return { value: match[1].toLowerCase() as SlashCommand, start, end };
+  return { value: match[1].toLowerCase() as MessageMode, start, end };
+}
+
+export function storedReplyMode(
+  messages: readonly Message[],
+  index = messages.findLastIndex(({ id }) => id.startsWith("assistant-"))
+): MessageMode {
+  const reply = messages[index];
+  if (!reply) return "chat";
+  if (reply.mode) {
+    return SLASH_COMMANDS.find(({ value }) => value === reply.mode)?.value ?? "chat";
+  }
+  const prompt = messages[index - 1]?.content;
+  return findSlashCommand(prompt?.text?.prompt ?? "", prompt?.commandOffset)?.value ?? "chat";
 }
 
 export function storedCommandOffset(message: Message, reply?: Message): number | undefined {
   const { commandOffset, text } = message.content;
-  if (commandOffset !== undefined || !reply?.mode || reply.mode === "base") return commandOffset;
+  if (commandOffset !== undefined || !reply?.mode) return commandOffset;
+
   // Older conversations only stored the selected mode on the assistant reply.
+  const command = `/${reply.mode}`;
   for (const token of (text?.prompt ?? "").matchAll(/\S+/g)) {
-    if (token[0].toLowerCase() === `/${reply.mode}`) return token.index;
+    if (token[0].toLowerCase() === command) return token.index;
   }
+  return NO_SLASH_COMMAND;
 }

@@ -28,7 +28,7 @@ import { modelReasoningOptions } from "./model-reasoning";
 import { isCloudProvider } from "./providers";
 
 export const DEFAULT_MODELS: Record<StageId, ModelConfig> = {
-  base: { provider: "browser-ai", model: "default" },
+  chat: { provider: "browser-ai", model: "default" },
   computer: { provider: "browser-ai", model: "default" },
   t1: { provider: "google", model: "gemini-flash-latest" },
   t2: { provider: "google", model: "gemini-3.6-flash" },
@@ -37,7 +37,7 @@ export const DEFAULT_MODELS: Record<StageId, ModelConfig> = {
 };
 
 export const MODEL_STAGE_LABELS: Record<StageId, string> = {
-  base: "Base Model",
+  chat: "Chat Model",
   computer: "Computer Model",
   t1: "Planning Model",
   t2: "Execution Model",
@@ -45,10 +45,18 @@ export const MODEL_STAGE_LABELS: Record<StageId, string> = {
   step: "Step Model",
 };
 
-const STAGES_REQUIRING_TOOLS: readonly StageId[] = ["base", "computer", "t2", "t3"];
+const STAGES_REQUIRING_TOOLS: readonly StageId[] = ["chat", "computer", "t1", "t2", "t3"];
+
+export function missingModelSupport(stage: StageId, capabilities?: ModelCapabilities) {
+  const needsTools = STAGES_REQUIRING_TOOLS.includes(stage) && !canCallTools(capabilities);
+  const needsImage = stage === "t2" && !capabilities?.input.includes("image");
+  if (needsImage && needsTools) return "image input and tool calling";
+  if (needsImage) return capabilities ? "image input" : "verified image input";
+  if (needsTools) return "tool calling";
+}
 
 export function supportsModelStage(stage: StageId, capabilities?: ModelCapabilities): boolean {
-  return !STAGES_REQUIRING_TOOLS.includes(stage) || canCallTools(capabilities);
+  return !missingModelSupport(stage, capabilities);
 }
 
 export function getStageConfig(

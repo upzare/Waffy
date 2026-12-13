@@ -15,6 +15,7 @@ import {
   findSlashCommand,
   NO_SLASH_COMMAND,
   storedCommandOffset,
+  storedReplyMode,
 } from "./utils/slash-commands";
 import {
   displayToMarkup,
@@ -108,7 +109,7 @@ type DraftSelection = { text: string };
 
 const RESPONSE_DISPLAY = { status: "GENERATING", stream: "response" } as const;
 const STAGE_DISPLAY = {
-  base: RESPONSE_DISPLAY,
+  chat: RESPONSE_DISPLAY,
   computer: RESPONSE_DISPLAY,
   t1: RESPONSE_DISPLAY,
   t2: { status: "EXECUTING", stream: "execution" },
@@ -118,11 +119,12 @@ const STAGE_DISPLAY = {
 const modelStagesForMode = (mode: MessageMode): readonly StageId[] =>
   mode === "automate" ? ["t1", "t2", "t3"] : [mode];
 
-function readPromptControls(markup: string) {
+function readPromptControls(markup: string, history: readonly Message[]) {
   const { text: displayPrompt, literalOffsets } = readComposerText(markup);
   const promptControlsText = maskLiteralControls(displayPrompt, literalOffsets);
   const command = findSlashCommand(promptControlsText, selectedCommandOffset(markup));
-  return { displayPrompt, literalOffsets, promptControlsText, command };
+  const mode = command?.value ?? storedReplyMode(history);
+  return { displayPrompt, literalOffsets, promptControlsText, command, mode };
 }
 
 const App = () => {
@@ -143,7 +145,7 @@ const App = () => {
   const hasSettings = appSettings !== undefined;
   const computerRecord = useComputerRecord();
   const sharedFolder = useSharedFolder();
-  const composerMode = readPromptControls(message).command?.value ?? "base";
+  const composerMode = readPromptControls(message, messages).mode;
   const { notices, catalogState, browserAI, setBrowserAI } = useAppNotices(
     appSettings,
     computerRecord,
@@ -645,11 +647,11 @@ const App = () => {
 
     generationLockRef.current = true;
     try {
-      const { displayPrompt, literalOffsets, promptControlsText, command } = readPromptControls(text);
+      const { displayPrompt, literalOffsets, promptControlsText, command, mode } =
+        readPromptControls(text, messagesRef.current);
       const pageMentions = parsePageMentionsFromMarkup(text);
-      const commandOffset =
-        command?.start ?? (literalOffsets.length ? NO_SLASH_COMMAND : undefined);
-      const mode = command?.value ?? "base";
+      // An inherited mode must never turn a literal command in the prompt into a control.
+      const commandOffset = command?.start ?? NO_SLASH_COMMAND;
       const selectedText = selections.map((selection) => selection.text).join("\n\n");
 
       if (!displayPrompt.trim() && !selectedText && promptFilesInput.length === 0) return;
@@ -748,7 +750,7 @@ const App = () => {
           text: { prompt: displayPrompt },
           files: promptFiles,
           ...(selectedText && { selectedText }),
-          ...(commandOffset !== undefined && { commandOffset }),
+          commandOffset,
           ...(literalOffsets.length > 0 && { literalOffsets }),
           ...(skill && { skill }),
           ...(pageSources.length > 0 && { pageSources: JSON.stringify(pageSources) }),
@@ -825,14 +827,11 @@ const App = () => {
       return;
     }
 
-    const commandOffset = storedCommandOffset(userMsg, assistantMsg);
-    const mode = findSlashCommand(promptText, commandOffset)?.value ?? "base";
-
     generationLockRef.current = true;
     try {
       await sendMessage({
         promptText: buildUserMessagePrompt(userMsg, assistantMsg),
-        mode,
+        mode: storedReplyMode(history, assistantIndex),
         userMessage: userMsg,
         assistantId: assistantMessageId,
         retryIndex: assistantIndex,

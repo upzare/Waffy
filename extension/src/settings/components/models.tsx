@@ -1,6 +1,11 @@
 import React, { useState } from "react";
 import { ChevronDown, Info } from "lucide-react";
-import { getStageConfig, MODEL_STAGE_LABELS, supportsModelStage } from "@/lib/llm/model";
+import {
+  getStageConfig,
+  missingModelSupport,
+  MODEL_STAGE_LABELS,
+  supportsModelStage,
+} from "@/lib/llm/model";
 import { getCatalogModels, getModelCapabilities, type CatalogState } from "@/lib/llm/model-catalog";
 import { getReasoningSelection } from "@/lib/llm/model-reasoning";
 import { isCustomApiReady, MODEL_LIMIT_FIELDS } from "@/lib/llm/custom-api";
@@ -53,9 +58,10 @@ const STAGE_GROUPS: StageGroup[] = [
     subtitle: "Use browser models for free and cloud models for more advanced tasks.",
     stages: [
       {
-        id: "base",
+        id: "chat",
         description: "Powers chat, page summaries, web search and writing tools.",
-        recommendation: "Choose Browser AI or local models for free. For advanced reasoning, use cloud models.",
+        recommendation:
+          "Choose Browser AI or local models for free. For advanced reasoning, use cloud models.",
       },
       {
         id: "computer",
@@ -76,7 +82,7 @@ const STAGE_GROUPS: StageGroup[] = [
       {
         id: "t2",
         description: "Performs the automation task based on the generated plan.",
-        recommendation: "Choose a model that has visual grounding support and reasoning capabilities.",
+        recommendation: "Choose a model that accepts screenshots and supports tool calling.",
       },
       {
         id: "t3",
@@ -245,6 +251,21 @@ const ModelsSection: React.FC<ModelsSectionProps> = ({
   const customModel = settings.customApi.model;
   const sources = { catalog, customModel, browserModel: browserAI?.capabilities };
 
+  const providerOptions = (stage: StageId) =>
+    configuredProviders.map(({ id, label }) => {
+      if (isCloudProvider(id)) {
+        const models = getCatalogModels(catalog, id);
+        const modelId = models.find((model) => supportsModelStage(stage, model))?.id;
+        const required = stage === "t2" ? "image input and tool calling" : "tool calling";
+        return { id, label, modelId, missing: models.length && !modelId ? required : undefined };
+      }
+
+      const modelId = id === "custom" ? customModel.id.trim() : "default";
+      const model = getModelCapabilities({ provider: id, model: modelId }, sources);
+      const missing = missingModelSupport(stage, model);
+      return { id, label, modelId: missing ? undefined : modelId, missing };
+    });
+
   const updateStage = (stage: StageId, patch: Partial<ModelConfig>) => {
     setSettings((prev) => {
       const current = getStageConfig(prev.models, stage);
@@ -261,27 +282,14 @@ const ModelsSection: React.FC<ModelsSectionProps> = ({
   const renderStageCard = ({ id, description, recommendation }: StageConfig) => {
     const config = getStageConfig(settings.models, id);
     const isExpanded = expandedStages[id] ?? false;
-    const providers = isExpanded
-      ? configuredProviders.map((provider) => {
-        if (provider.id === "browser-ai")
-          return { ...provider, modelId: "default", needsTools: false };
-        if (provider.id === "custom") {
-          const needsTools = !supportsModelStage(id, customModel);
-          return { ...provider, modelId: needsTools ? "" : customModel.id.trim(), needsTools };
-        }
-        const models = getCatalogModels(catalog, provider.id);
-        const firstModel = models.find((model) => supportsModelStage(id, model));
-        return {
-          ...provider,
-          modelId: firstModel?.id,
-          needsTools: models.length > 0 && !firstModel,
-        };
-      })
-      : [];
+    const providers = isExpanded ? providerOptions(id) : [];
     const provider = configuredProviders.find(({ id }) => id === config.provider);
     const cloudProvider = provider && isCloudProvider(provider.id);
-    const models = getCatalogModels(catalog, config.provider);
-    const model = isExpanded && provider ? getModelCapabilities(config, sources) : undefined;
+    const ready = isExpanded && provider && (!cloudProvider || catalogStatus !== "loading");
+    const models = ready && cloudProvider ? getCatalogModels(catalog, provider.id) : [];
+    const model = ready ? getModelCapabilities(config, sources) : undefined;
+    const missing = ready && missingModelSupport(id, model);
+    const errorId = missing ? `${id}-model-error` : undefined;
     const modelId = config.model.trim();
     let modelPreview = modelId;
     if (provider?.id === "browser-ai") modelPreview = getBrowserAIModelLabel();
@@ -333,6 +341,8 @@ const ModelsSection: React.FC<ModelsSectionProps> = ({
                     className={`${selectInput} disabled:cursor-not-allowed`}
                     value={provider?.id ?? ""}
                     disabled={!providers.some(({ modelId }) => modelId)}
+                    aria-invalid={!cloudProvider && Boolean(missing)}
+                    aria-describedby={cloudProvider ? undefined : errorId}
                     onChange={(event) => {
                       const selected = providers.find(({ id }) => id === event.target.value);
                       if (selected?.modelId) {
@@ -345,10 +355,10 @@ const ModelsSection: React.FC<ModelsSectionProps> = ({
                         {providerPlaceholder}
                       </option>
                     )}
-                    {providers.map(({ id, label, modelId, needsTools }) => (
+                    {providers.map(({ id, label, modelId, missing }) => (
                       <option key={id} value={id} disabled={!modelId}>
                         {label}
-                        {needsTools ? " (tool calling required)" : ""}
+                        {missing ? ` (${missing} required)` : ""}
                       </option>
                     ))}
                   </select>
@@ -370,6 +380,8 @@ const ModelsSection: React.FC<ModelsSectionProps> = ({
                       className={`${selectInput} disabled:cursor-not-allowed`}
                       value={model ? modelId : ""}
                       disabled={models.length === 0}
+                      aria-invalid={Boolean(missing)}
+                      aria-describedby={errorId}
                       onChange={(event) => updateStage(id, { model: event.target.value })}
                     >
                       {!model && (
@@ -377,15 +389,15 @@ const ModelsSection: React.FC<ModelsSectionProps> = ({
                           Select a model
                         </option>
                       )}
-                      {models.map((model) => (
-                        <option
-                          key={model.id}
-                          value={model.id}
-                          disabled={!supportsModelStage(id, model)}
-                        >
-                          {model.name === model.id ? model.id : `${model.name} (${model.id})`}
-                        </option>
-                      ))}
+                      {models.map((model) => {
+                        const missing = missingModelSupport(id, model);
+                        return (
+                          <option key={model.id} value={model.id} disabled={Boolean(missing)}>
+                            {model.name === model.id ? model.id : `${model.name} (${model.id})`}
+                            {missing ? ` (${missing} required)` : ""}
+                          </option>
+                        );
+                      })}
                     </select>
                     <ChevronDown
                       size={16}
@@ -403,9 +415,9 @@ const ModelsSection: React.FC<ModelsSectionProps> = ({
               )}
             </div>
 
-            {!supportsModelStage(id, model) && (
-              <p className="text-xs text-text-muted">
-                Choose a model with tool calling support for this stage.
+            {missing && (
+              <p id={errorId} role="alert" className="text-xs text-red">
+                Choose a model with {missing} support for this stage.
               </p>
             )}
             <ReasoningField

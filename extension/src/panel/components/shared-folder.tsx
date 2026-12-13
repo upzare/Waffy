@@ -29,7 +29,7 @@ export function SharedFolder({
         {!isGenerating && (
           <button
             type="button"
-            className="shrink-0 cursor-pointer rounded text-white/70 hover:text-white focus-visible:outline-2"
+            className="shrink-0 rounded transition-colors duration-200 text-white/70 hover:text-white focus-visible:outline-2"
             title={mounted ? "Disconnect folder" : "Cancel sharing"}
             aria-label={mounted ? "Disconnect folder" : "Cancel sharing"}
             onClick={onDisconnect}

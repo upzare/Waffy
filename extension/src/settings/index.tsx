@@ -169,10 +169,9 @@ const Settings = () => {
   const { draft, hasChanges, saving, setSettings, setApiKeys } = form;
   const showApplyBar = hasChanges || saving;
   const { notices, computer, catalogState, browserAI, setBrowserAI } = useAppNotices(
-    form.saved,
+    draft,
     { record: form.computerRecord, error: form.computerError },
     {
-      draftApiKeys: draft?.apiKeys,
       models: { label: "Configure models", href: "#models" },
       computer:
         activeSection === "computer" ? undefined : { label: "Computer settings", href: "#computer" },

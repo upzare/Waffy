@@ -10,13 +10,19 @@ import {
 } from "ai";
 import { createBrowserAISessionHooks } from "./browser-ai";
 import { generateStepLabel } from "./generate";
-import { loadStageModel, prepareModelAttachments, supportsModelStage } from "./model";
-import { canCallTools } from "./model-catalog";
-import { MODES, resolveBuiltInTools, STAGE_TOOL_ACCESS, type StreamMode } from "./modes";
 import {
-  MCP_INSTRUCTIONS,
-  MEMORY_INSTRUCTIONS,
+  loadStageModel,
+  missingModelSupport,
+  MODEL_STAGE_LABELS,
+  prepareModelAttachments,
+} from "./model";
+import { MODES, resolveBuiltInTools, type StreamMode } from "./modes";
+import {
   EXECUTION_MEMORY_INSTRUCTIONS,
+  MCP_PROVIDER_INSTRUCTIONS,
+  MCP_TOOL_INSTRUCTIONS,
+  MEMORY_INSTRUCTIONS,
+  PROMPTS,
   SKILL_INSTRUCTIONS,
   withSharedFolderInstructions,
 } from "./prompts";
@@ -90,23 +96,20 @@ export async function* streamResponse({
   isFolderShared,
 }: StreamResponseOptions): AsyncGenerator<StageEvent> {
   const config = MODES[mode];
-  const access = STAGE_TOOL_ACCESS[mode];
   const flags = getFeatureFlags(settings.settings);
   const { provider, capabilities, options } = await loadStageModel(mode, settings, abortSignal);
-  if (!supportsModelStage(mode, capabilities)) {
-    throw new Error("This model stage requires tool calling support.");
-  }
-  const toolCalling = canCallTools(capabilities);
+  const missing = missingModelSupport(mode, capabilities);
+  if (missing) throw new Error(`The ${MODEL_STAGE_LABELS[mode]} requires ${missing} support.`);
+
   const imageInput = capabilities?.input.includes("image") !== false;
-  const builtInTools = toolCalling ? resolveBuiltInTools(config, flags, imageInput) : {};
-  const memoryEnabled = toolCalling && access.memory && flags.featureMemory;
-  const mcp =
-    toolCalling && access.mcp
-      ? await openMcpTurn(abortSignal, {
+  const builtInTools = resolveBuiltInTools(config, flags, imageInput);
+  const memoryEnabled = config.memory && flags.featureMemory;
+  const mcp = config.mcp
+    ? await openMcpTurn(abortSignal, {
         onUnavailable: onMcpUnavailable,
         onToolStart: onToolActivity,
       })
-      : undefined;
+    : undefined;
   const computer =
     mode === "computer"
       ? createComputerToolSession(abortSignal, computerCommandTracker)
@@ -114,26 +117,25 @@ export async function* streamResponse({
   const automation = mode === "t2";
 
   try {
-    const memoryInstructions = automation ? EXECUTION_MEMORY_INSTRUCTIONS : MEMORY_INSTRUCTIONS;
     const baseInstructions = [
-      config.prompt(flags, Boolean(mcp), imageInput),
-      ...(skill ? [SKILL_INSTRUCTIONS] : []),
-      ...(mcp ? [MCP_INSTRUCTIONS] : []),
-      ...(memoryEnabled ? [memoryInstructions] : []),
-      ...(automation && !imageInput
-        ? ["This model accepts text but cannot see screenshots. Use page text and tools that do not require visual grounding.",]
-        : []),
-    ].join("\n\n");
+      PROMPTS[mode](flags, Boolean(mcp?.tools), imageInput),
+      skill && SKILL_INSTRUCTIONS,
+      mcp && MCP_PROVIDER_INSTRUCTIONS,
+      mcp?.tools && MCP_TOOL_INSTRUCTIONS,
+      memoryEnabled && (automation ? EXECUTION_MEMORY_INSTRUCTIONS : MEMORY_INSTRUCTIONS),
+    ]
+      .filter(Boolean)
+      .join("\n\n");
     const tools: ToolSet = {
       ...builtInTools,
       ...(memoryEnabled && MEMORY_TOOLS),
       ...(mcp && { get_mcp_providers: getMcpProviders, ...mcp.tools }),
     };
-    const toolStepLimit = mcp || memoryEnabled ? MAX_SDK_TOOL_STEPS : 1;
+    const allowMultipleSteps = Boolean(mcp || memoryEnabled);
+    const toolStepLimit = allowMultipleSteps ? MAX_SDK_TOOL_STEPS : 1;
     const executeTools = createToolExecutor({
       handlers: { ...config.handlers, ...computer?.handlers },
       automation,
-      imageInput,
       screenshotsAsUserMessages: provider === "browser-ai" || provider === "custom",
       mcp,
       abortSignal,
@@ -156,15 +158,16 @@ export async function* streamResponse({
       const controller = new AbortController();
       const streamSignal = AbortSignal.any([abortSignal, controller.signal]);
       const browserSessions = provider === "browser-ai" ? createBrowserAISessionHooks() : undefined;
-      const instructions = computer && isFolderShared?.()
-        ? withSharedFolderInstructions(baseInstructions)
-        : baseInstructions;
+      const instructions =
+        computer && isFolderShared?.()
+          ? withSharedFolderInstructions(baseInstructions)
+          : baseInstructions;
       let checkpoint: Parameters<PrepareStepFunction<ToolSet>>[0] | undefined;
       const result = streamText({
         ...options,
         instructions,
-        tools: Object.keys(tools).length ? tools : undefined,
-        stopWhen: mcp || memoryEnabled ? stepLimit : [hasResponseText, stepLimit],
+        tools,
+        stopWhen: allowMultipleSteps ? stepLimit : [hasResponseText, stepLimit],
         messages: transcript,
         abortSignal: streamSignal,
         prepareStep: (step) => {
