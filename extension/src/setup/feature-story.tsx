@@ -3,18 +3,18 @@ import { LOGO_URL } from "@/config";
 const POINTS = [
   {
     number: "01",
-    title: "Privacy-first",
-    body: "Keys, settings, and chat history stay in this browser. Waffy does not run an inference backend and does not see your prompts.",
-  },
-  {
-    number: "02",
-    title: "Built-in and local models",
+    title: "Built-in models",
     body: "Use built-in AI such as Gemini Nano in Chrome or Aion Instruct in Edge. You can also connect a local OpenAI-compatible server.",
   },
   {
-    number: "03",
-    title: "Automation, on this machine",
+    number: "02",
+    title: "Browser Automation",
     body: "Waffy plans, clicks, types, and checks the result inside the extension. If you choose a cloud model, your prompt is sent only there.",
+  },
+  {
+    number: "03",
+    title: "Waffy's Computer",
+    body: "Waffy has its own Debian Linux machine in your browser. It can run programs and work with files you share, without installing anything on your machine.",
   },
 ] as const;
 

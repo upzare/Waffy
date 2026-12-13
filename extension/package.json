@@ -45,7 +45,7 @@
     "streamdown": "^2.7.1",
     "tailwind-merge": "^3.7.0",
     "turndown": "^7.2.5",
-    "unkernel": "0.3.0-261202-b033dc7",
+    "unkernel": "0.3.0-261211-8c60aa6",
     "uuid": "^14.0.3",
     "webextension-polyfill": "^0.12.0",
     "yaml": "^2.9.1"

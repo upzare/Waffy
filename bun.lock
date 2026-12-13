@@ -41,7 +41,7 @@
         "streamdown": "^2.7.1",
         "tailwind-merge": "^3.7.0",
         "turndown": "^7.2.5",
-        "unkernel": "0.3.0-261202-b033dc7",
+        "unkernel": "0.3.0-261211-8c60aa6",
         "uuid": "^14.0.3",
         "webextension-polyfill": "^0.12.0",
         "yaml": "^2.9.1",
@@ -1414,7 +1414,7 @@
 
     "unist-util-visit-parents": ["unist-util-visit-parents@6.1.0", "", { "dependencies": { "@types/unist": "^3.0.0", "unist-util-is": "^6.0.0" } }, "sha512-vKXxz6O38sKDj1mtx/k2cWvkkFBuYGx6uGrlzBkVeWCRF/F8sdI0j3Wbkz/5rVNRRuVc8UrgRdbCxNhmYXgP3w=="],
 
-    "unkernel": ["unkernel@0.3.0-261202-b033dc7", "", { "bin": { "unkernel": "dist/cli.mjs" } }, "sha512-j09cYr6iNkv9sNRKbfXKmZx1JFe2E8VY4rOPB8pMw1zOg/vAIl6Mm51CRRfqr+xyhFYkZ8x6CuEvJQmzO9kfaw=="],
+    "unkernel": ["unkernel@0.3.0-261211-8c60aa6", "", { "bin": { "unkernel": "dist/cli.mjs" } }, "sha512-jT9F0JIsmmdXmi2217tgIWDaE5HtquEUkrlj8mhFLBdKhTqlXebkZUqVgoavG6YUThvKMOQB9dnZreEOrpn+8g=="],
 
     "unpipe": ["unpipe@1.0.0", "", {}, "sha512-pjy2bYhSsufwWlKwPc+l3cN7+wuJlK6uz0YdJEOlQDbl6jo/YlPi4mb8agUkVC8BF7V8NuzeyPNqRksA3hztKQ=="],
 
