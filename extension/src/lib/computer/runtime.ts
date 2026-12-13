@@ -14,6 +14,7 @@ import {
 import {
   powerActions,
   previewPath,
+  sharedFolderPath,
   type CommandResult,
   type ComputerCommand,
   type ComputerInput,
@@ -25,6 +26,8 @@ import {
 } from "./protocol";
 import { unkernel } from "./sdk";
 import { Devices } from "./devices";
+import { readGuestFile } from "./file-export";
+import { sharedFolderFs, unmountSharedFolder } from "./shared-folder";
 import { ComputerJobs } from "./jobs";
 import { bootComputer } from "./kernel";
 import { ComputerStorage } from "./storage";
@@ -36,6 +39,7 @@ export type ViewRole =
 export interface Client {
   role: ViewRole;
   port?: number;
+  signal: AbortSignal;
   channelName: string;
   send(event: HostEvent): void;
   consoleBoot?: number;
@@ -495,7 +499,7 @@ export class ComputerRuntime {
         const job = this.#jobs.start(command, (signal) => this.#runningKernel(signal));
         if (command.target) {
           const target = command.target;
-          const initial = createComputerCommandLog(command, job);
+          const initial = createComputerCommandLog(command.command, job);
           void saveComputerCommandLog(target, initial, true)
             .then((count) => {
               if (!count) return;
@@ -520,9 +524,42 @@ export class ComputerRuntime {
           previewUrl: previewPath(command.port, command.path),
         };
       }
+      case "computer-export-file":
+        return readGuestFile(this.#requireRunning().vm, command.path, client.signal);
+      case "computer-mount-folder":
+        return this.#mountFolder(client, command.directory);
       default:
         throw new Error("This action is unavailable to the computer agent.");
     }
+  }
+
+  async #mountFolder(client: Client, directory: FileSystemDirectoryHandle) {
+    const { signal } = client;
+    const vm = await this.#runningKernel(signal);
+    await this.#serialize(async () => {
+      signal.throwIfAborted();
+      if (this.#requireRunning().vm !== vm) throw new Error("The computer restarted.");
+      if (vm.mounts.has(sharedFolderPath)) {
+        throw new Error("Disconnect the shared folder in the other panel first.");
+      }
+      let mounted = false;
+      const fs = sharedFolderFs(directory, signal, () => {
+        if (mounted) client.send({ type: "folder-closed" });
+      });
+      const mount = await vm.mount(sharedFolderPath, fs, { readOnly: false });
+      if (!mount.mounted) throw new Error("The shared folder disconnected.");
+      mounted = true;
+
+      // The panel owns a separate port for this folder, independent of tool turns.
+      const disconnect = () => {
+        void this.#serialize(async () => {
+          await fs.close?.();
+          await unmountSharedFolder(vm, mount);
+        }).catch((error) => console.error("Couldn't unmount the shared folder.", error));
+      };
+      if (signal.aborted) disconnect();
+      else signal.addEventListener("abort", disconnect, { once: true });
+    });
   }
 
   #setConsoleOwner(owner?: Client) {

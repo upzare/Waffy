@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import toast from "react-hot-toast";
-import { CircleStop, File, Globe, Paperclip, Send, X } from "lucide-react";
+import { CircleStop, File, FolderSymlink, Globe, Paperclip, Send, X } from "lucide-react";
 import { Mention, MentionsInput, makeTriggerRegex } from "react-mentions-ts";
 import type { InputContainerProps } from "../../types";
 import { getSlashCommands, SLASH_MARKUP } from "../utils/slash-commands";
@@ -17,7 +17,7 @@ import {
   type WindowPage,
 } from "../utils/page-mentions";
 
-const INPUT_CLASS = "box-border max-h-50 min-h-12 w-full resize-none border-none bg-transparent py-3.5 pr-18 pl-2.5 caret-current outline-none text-[0.9rem] text-white placeholder:text-[0.875rem] placeholder:text-white/40 [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar]:bg-[#22222299] [&::-webkit-scrollbar-thumb]:bg-white/30";
+const INPUT_CLASS = "box-border max-h-50 min-h-12 w-full resize-none border-none bg-transparent py-3.5 pr-31 pl-2.5 caret-current outline-none text-[0.9rem] text-white placeholder:text-[0.875rem] placeholder:text-white/40 [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar]:bg-[#22222299] [&::-webkit-scrollbar-thumb]:bg-white/30";
 
 const pageTrigger = makeTriggerRegex("@", { allowSpaceInQuery: true });
 const skillTrigger = makeTriggerRegex("$");
@@ -109,6 +109,8 @@ function InputContainer({
   selectedText,
   files,
   acceptedFileTypes,
+  onShareFolder,
+  sharingFolder,
   inputResetKey,
   features,
   skills,
@@ -278,7 +280,7 @@ function InputContainer({
   return (
     <div
       ref={dropZoneRef}
-      className="z-10 mt-auto border-t px-4 py-3.5 backdrop-blur-md transition-colors duration-150 border-white/8 bg-black/70"
+      className="z-10 shrink-0 border-t px-4 py-3.5 backdrop-blur-md transition-colors duration-150 border-white/8 bg-black/70"
       onDragOver={handleDragOver}
       onDrop={handleDrop}
       onPaste={handlePaste}
@@ -437,7 +439,7 @@ function InputContainer({
             />
           </MentionsInput>
         </div>
-        <div className="absolute right-2 bottom-2 z-10 flex gap-2">
+        <div className="absolute right-2 bottom-2 z-10 flex gap-1">
           {isGenerating ? (
             <button
               type="button"
@@ -449,6 +451,17 @@ function InputContainer({
             </button>
           ) : (
             <>
+              {!sharingFolder && (
+                <button
+                  type="button"
+                  className={`${actionBtn} text-white/70 enabled:hover:bg-white/10 enabled:hover:text-white`}
+                  onClick={onShareFolder}
+                  disabled={sharingFolder}
+                  title="Share folder"
+                >
+                  <FolderSymlink className="h-4 w-4" aria-hidden />
+                </button>
+              )}
               <input
                 ref={fileInputRef}
                 type="file"

@@ -76,10 +76,14 @@ export async function connectComputer(
       signal?.throwIfAborted();
       const id = ++next;
       const response = Promise.withResolvers<Reply>();
-      const timer = setTimeout(
-        () => response.reject(new Error("The computer did not respond in time.")),
-        120_000
-      );
+      // Large guest files can take longer to read than other computer requests.
+      const timer =
+        command.type === "computer-export-file"
+          ? undefined
+          : setTimeout(
+              () => response.reject(new Error("The computer did not respond in time.")),
+              120_000
+            );
       const abort = () => response.reject(signal?.reason);
       signal?.addEventListener("abort", abort, { once: true });
       requests.set(id, response.resolve);

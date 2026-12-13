@@ -13,9 +13,9 @@ export function getToolActivityLabel(toolName: string): string {
     case "status":
       return "Checking computer status...";
     case "runCommand":
-      return "Starting a Linux command...";
+      return "Running a command...";
     case "power":
-      return "Changing the computer's power state...";
+      return "Changing computer state...";
     case "readJob":
       return "Reading job output...";
     case "readConsole":
@@ -32,9 +32,11 @@ export function getToolActivityLabel(toolName: string): string {
     case "writeConsole":
       return "Sending terminal input...";
     case "signalJob":
-      return "Sending a signal to the job...";
+      return "Sending signal to job...";
     case "fetchLocal":
-      return "Checking the guest server...";
+      return "Checking guest server...";
+    case "shareFiles":
+      return "Preparing downloads...";
     default:
       return "Working...";
   }

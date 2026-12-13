@@ -3,31 +3,31 @@ import { z } from "zod";
 
 export const BASE_TOOLS = {
   getPageInfo: tool({
-    description: "Get URL, title, and loading status of the active browser tab.",
+    description: "Read the active tab's URL, title and load status.",
     inputSchema: z.object({}),
   }),
   captureScreenshot: tool({
     description:
-      "Capture a screenshot of the visible active tab. Call it to look at or describe the screen.",
+      "See the active tab's visible layout, images and controls.",
     inputSchema: z.object({}),
   }),
   getPageContent: tool({
     description:
-      "Read the main content of the currently active browser tab as Markdown. No URL or pasted text needed — it always targets the active tab. Call this immediately to summarize, explain, extract, or answer questions about the current page.",
+      "Read this tab's main text, title and URL for summaries, quotes or questions.",
     inputSchema: z.object({}),
   }),
   webSearch: tool({
     description:
-      "Search the web. Returns titles, URLs, and snippets. Then call webFetch on the most relevant URL to read the page.",
+      "Find public URLs, titles and snippets without leaving this tab. Clear results can answer simple lookups.",
     inputSchema: z.object({
-      query: z.string().describe("Short keyword search query"),
+      query: z.string().describe("Short keywords with relevant names, dates or constraints. Omit private data."),
     }),
   }),
   webFetch: tool({
     description:
-      "Fetch the contents of a URL. Use after webSearch to read a chosen result.",
+      "Read a public page as Markdown for details, quotes or verification.",
     inputSchema: z.object({
-      url: z.string().describe("The URL to fetch"),
+      url: z.string().describe("Exact HTTP(S) URL from the user or a source."),
     }),
   }),
 };

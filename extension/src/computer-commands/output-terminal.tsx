@@ -7,20 +7,20 @@ import "@xterm/xterm/css/xterm.css";
 
 export function OutputTerminal({
   output,
-  pty = false,
-  stderr = false,
+  active,
   onResize,
 }: {
   output: JobOutput;
-  pty?: boolean;
-  stderr?: boolean;
+  active: boolean;
   onResize?: (size: PtySize) => void;
 }) {
   const area = useRef<HTMLDivElement>(null);
   const view = useRef<{ terminal: Terminal; nextOffset?: number }>(null);
   const { text, nextOffset } = output;
   const canResize = Boolean(onResize);
-  const reportSize = useEffectEvent((size: PtySize) => onResize?.(size));
+  const reportSize = useEffectEvent(({ cols, rows }: PtySize) => {
+    if (!document.hidden) onResize?.({ cols, rows });
+  });
   const logRows = Math.min(
     16,
     Math.max(2, text.split("\n", 16).length, Math.ceil(text.length / 80))
@@ -34,13 +34,13 @@ export function OutputTerminal({
     const terminal = new Terminal({
       disableStdin: true,
       altClickMovesCursor: false,
-      convertEol: !pty,
+      convertEol: false,
       cursorInactiveStyle: "none",
       fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
       fontSize: 13,
       reflowCursorLine: true,
       scrollback: 4_000,
-      theme: { background, foreground: stderr ? "#ff9292" : "#ddd", cursor: background },
+      theme: { background, foreground: "#ddd", cursor: background },
     });
     const fit = new FitAddon();
     terminal.loadAddon(fit);
@@ -48,23 +48,10 @@ export function OutputTerminal({
     fit.fit();
     view.current = { terminal };
 
-    let reported: PtySize | undefined;
-    const resizeTerminal = () => {
-      if (!container.clientWidth || !container.clientHeight) {
-        reported = undefined;
-        return;
-      }
-      fit.fit();
-      const { cols, rows } = terminal;
-      if (!pty || document.hidden || (reported?.cols === cols && reported.rows === rows)) return;
-      reported = { cols, rows };
-      reportSize(reported);
-    };
-    function onVisibilityChange() {
-      reported = undefined;
-      resizeTerminal();
-    }
-    const resize = new ResizeObserver(resizeTerminal);
+    const size = terminal.onResize((dimensions) => reportSize(dimensions));
+    const resize = new ResizeObserver(() => {
+      if (container.clientWidth && container.clientHeight) fit.fit();
+    });
     resize.observe(container);
     function letPageScroll(event: WheelEvent) {
       const { baseY, viewportY } = terminal.buffer.active;
@@ -74,20 +61,25 @@ export function OutputTerminal({
       }
     }
     container.addEventListener("wheel", letPageScroll, { capture: true, passive: true });
-    if (pty) document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
       resize.disconnect();
+      size.dispose();
       container.removeEventListener("wheel", letPageScroll, true);
-      if (pty) document.removeEventListener("visibilitychange", onVisibilityChange);
       view.current = null;
       terminal.dispose();
     };
-  }, [pty, stderr]);
+  }, []);
 
   useEffect(() => {
-    if (!canResize || document.hidden || !view.current) return;
-    const { cols, rows } = view.current.terminal;
-    reportSize({ cols, rows });
+    if (!canResize) return;
+    function reportVisibleSize() {
+      if (view.current && area.current?.clientWidth && area.current.clientHeight) {
+        reportSize(view.current.terminal);
+      }
+    }
+    reportVisibleSize();
+    document.addEventListener("visibilitychange", reportVisibleSize);
+    return () => document.removeEventListener("visibilitychange", reportVisibleSize);
   }, [canResize]);
 
   useEffect(() => {
@@ -104,15 +96,15 @@ export function OutputTerminal({
     } else if (previous < nextOffset) {
       current.terminal.write(text.slice(previous - startOffset));
     }
-  }, [text, nextOffset, pty, stderr]);
+  }, [text, nextOffset]);
 
   return (
     <div
       ref={area}
       role="region"
-      aria-label={pty ? "Terminal output" : stderr ? "Standard error" : "Standard output"}
-      className={`min-w-0 overflow-hidden ${pty ? "h-[min(36rem,60dvh)]" : ""}`}
-      style={pty ? undefined : { height: `${logRows}rem` }}
+      aria-label="Terminal output"
+      className={`min-w-0 overflow-hidden ${active ? "h-[min(36rem,60dvh)]" : ""}`}
+      style={active ? undefined : { height: `${logRows}rem` }}
     />
   );
 }

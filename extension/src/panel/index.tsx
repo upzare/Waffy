@@ -6,6 +6,7 @@ import Browser from "webextension-polyfill";
 import { APICallError, UnsupportedFunctionalityError, type ModelMessage } from "ai";
 import { ErrorReportingProvider, useErrorReporting } from "@/components/notices";
 import { RunningCommands } from "./components/commands-container";
+import { SharedFolder } from "./components/shared-folder";
 import { ErrorContainer } from "./components/error-container";
 import Header from "./components/header";
 import ChatContainer from "./components/chat-container";
@@ -45,6 +46,7 @@ import {
 } from "@/lib/helper";
 import { getAppSettings, DEFAULT_PINNED_PROMPTS } from "@/lib/client";
 import { useComputerRecord } from "@/lib/computer/hooks";
+import { useSharedFolder } from "./hooks/use-shared-folder";
 import { computerCommandsPath } from "@/lib/computer/protocol";
 import {
   ASK_SELECTION_ACTION,
@@ -140,6 +142,7 @@ const App = () => {
   const [appSettings, setAppSettings] = useState<AppSettings>();
   const hasSettings = appSettings !== undefined;
   const computerRecord = useComputerRecord();
+  const sharedFolder = useSharedFolder();
   const composerMode = readPromptControls(message).command?.value ?? "base";
   const { notices, catalogState, browserAI, setBrowserAI } = useAppNotices(
     appSettings,
@@ -332,6 +335,7 @@ const App = () => {
           updateAssistantText(({ reasoning = [] }) => ({ reasoning: [...reasoning, block] }), true),
         onToolActivity: setToolActivityText,
         onMcpUnavailable: (message) => toast.error(message),
+        isFolderShared: sharedFolder.isMounted,
         computerCommandTracker:
           mode === "computer" && conversationId && assistantId
             ? {
@@ -894,6 +898,7 @@ const App = () => {
   };
 
   const resetDraft = () => {
+    sharedFolder.disconnect();
     setMessage("");
     setDraftSelections([]);
     setFiles([]);
@@ -982,8 +987,8 @@ const App = () => {
   const chatErrors = errors.filter(({ source }) => source === "chat-response");
   const hasSettingsNotice = notices.length > 0 || errors.some(({ source }) => source !== "chat-response");
   const selectedText = draftSelections.map((selection) => selection.text).join("\n\n");
-  const canSend =
-    hasSettings && notices.length === 0 && (!!message.trim() || !!selectedText || files.length > 0);
+  const sharedFolderPending = sharedFolder.folder?.mounted === false;
+  const canSend = hasSettings && notices.length === 0 && !sharedFolderPending && (!!message.trim() || !!selectedText || files.length > 0);
   const conversationId = conversationIdRef.current;
   const streamingMessage = streamingMessageId ? messages.findLast(({ id }) => id === streamingMessageId) : undefined;
 
@@ -1023,6 +1028,9 @@ const App = () => {
           onRetryMessage={handleRetryMessage}
           onRevertMessage={handleRevertMessage}
         />
+        {sharedFolder.folder && (
+          <SharedFolder {...sharedFolder.folder} onDisconnect={sharedFolder.disconnect} isGenerating={isGenerating} />
+        )}
         {panelView === "chat" &&
           conversationId &&
           streaming !== "interrupted" &&
@@ -1039,6 +1047,8 @@ const App = () => {
           selectedText={selectedText}
           files={files}
           acceptedFileTypes={acceptedFileTypes}
+          onShareFolder={sharedFolder.share}
+          sharingFolder={!!sharedFolder.folder}
           inputResetKey={inputResetKey}
           features={features}
           skills={skills}

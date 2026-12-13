@@ -1,5 +1,5 @@
 import { errorMessage } from "@/lib/errors";
-import type { Pty, Subprocess, WorkerKernel } from "unkernel/web";
+import type { Pty, PtySize, WorkerKernel } from "unkernel/web";
 import { type ComputerJob, type JobSignal, type ReadJob, type RunCommand } from "./protocol";
 import { TerminalOutput, waitForOutputChange } from "./terminal-output";
 
@@ -8,10 +8,10 @@ const retainedJobs = 32;
 interface Job {
   status: ComputerJob;
   controller: AbortController;
-  process?: Subprocess | Pty;
-  stdin?: WritableStreamDefaultWriter<string | Uint8Array>;
-  stdout: TerminalOutput;
-  stderr: TerminalOutput;
+  process?: Pty;
+  keepStdinOpen: boolean;
+  size: PtySize;
+  output: TerminalOutput;
   changed: Set<() => void>;
 }
 
@@ -32,17 +32,17 @@ export class ComputerJobs {
       command: options.command.slice(0, 1_000),
       phase: "queued",
       startedAt: Date.now(),
-      ...(options.pty && { terminalSize: { cols: 100, rows: 32 } }),
     };
     const job: Job = {
       status,
       controller: new AbortController(),
-      stdout: new TerminalOutput(),
-      stderr: new TerminalOutput(),
+      keepStdinOpen: options.keepStdinOpen ?? false,
+      size: { cols: 100, rows: 32 },
+      output: new TerminalOutput(),
       changed: new Set(),
     };
     this.#jobs.set(status.id, job);
-    void this.#run(job, options, boot);
+    void this.#run(job, options.command, boot);
     return status;
   }
 
@@ -50,36 +50,25 @@ export class ComputerJobs {
     return [...this.#jobs.values()].reverse().map(({ status }) => status);
   }
 
-  async read({ id, stdoutOffset, stderrOffset, waitMs = 0 }: ReadJob) {
+  async read({ id, offset, waitMs = 0 }: ReadJob) {
     const job = this.#get(id);
     const result = () => ({
       job: job.status,
-      stdout: job.stdout.read(stdoutOffset),
-      stderr: job.stderr.read(stderrOffset),
+      output: job.output.read(offset),
     });
     const current = result();
-    if (!waitMs || !active(job) || current.stdout.text || current.stderr.text) return current;
+    if (!waitMs || !active(job) || current.output.text) return current;
     await waitForOutputChange(job.changed, waitMs);
     return result();
   }
 
   async write(id: string, data?: string, eof?: boolean) {
     const job = this.#get(id);
-    if (!job.process || job.status.phase !== "running") throw new Error("The job is not running.");
-    if ("output" in job.process) {
-      if (data) await job.process.write(data);
-      if (eof) await job.process.write("\x04");
-    } else {
-      const stdin = job.stdin;
-      if (!stdin) throw new Error("The job was started with stdin closed.");
-      if (eof) job.stdin = undefined;
-      try {
-        if (data) await stdin.write(data);
-        if (eof) await stdin.close();
-      } finally {
-        if (eof) stdin.releaseLock();
-      }
-    }
+    const process = job.process;
+    if (!process || job.status.phase !== "running") throw new Error("The job is not running.");
+    if (!job.keepStdinOpen) throw new Error("The job was started with stdin closed.");
+    if (data) await process.write(data);
+    if (eof) await process.write("\x04");
   }
 
   signal(id: string, signal: JobSignal) {
@@ -103,10 +92,8 @@ export class ComputerJobs {
 
   resize(id: string, cols: number, rows: number) {
     const job = this.#jobs.get(id);
-    const size = job?.status.terminalSize;
     if (
       !job ||
-      !size ||
       !active(job) ||
       !Number.isSafeInteger(cols) ||
       cols < 1 ||
@@ -114,13 +101,12 @@ export class ComputerJobs {
       !Number.isSafeInteger(rows) ||
       rows < 1 ||
       rows > 256 ||
-      (size.cols === cols && size.rows === rows)
+      (job.size.cols === cols && job.size.rows === rows)
     )
       return;
 
-    if (job.process && "output" in job.process) job.process.resize(cols, rows);
-    job.status = { ...job.status, terminalSize: { cols, rows } };
-    this.#notify(job);
+    job.process?.resize(cols, rows);
+    job.size = { cols, rows };
   }
 
   #get(id: string) {
@@ -140,11 +126,11 @@ export class ComputerJobs {
     this.#notify(job);
   }
 
-  #collect(job: Job, stream: ReadableStream<Uint8Array>, output: TerminalOutput) {
+  #collect(job: Job, stream: ReadableStream<Uint8Array>) {
     const decoder = new TextDecoder();
     const append = (text: string) => {
       if (!text) return;
-      output.append(text);
+      job.output.append(text);
       this.#notify(job);
     };
     return stream.pipeTo(
@@ -155,48 +141,27 @@ export class ComputerJobs {
     );
   }
 
-  async #run(job: Job, request: RunCommand, boot: (signal: AbortSignal) => Promise<WorkerKernel>) {
+  async #run(job: Job, command: string, boot: (signal: AbortSignal) => Promise<WorkerKernel>) {
     const { signal } = job.controller;
     try {
       const vm = await boot(signal);
       signal.throwIfAborted();
-      const options = { cwd: request.cwd, signal };
-      const args = ["-c", request.command];
-      const size = job.status.terminalSize;
-      const process = size
-        ? await vm.spawn("/bin/sh", args, { ...options, ...size, pty: true })
-        : await vm.spawn("/bin/sh", args, { ...options, pty: false });
+      // Give unattended commands EOF on stdin while both output streams use the terminal.
+      const args = job.keepStdinOpen
+        ? ["-c", command]
+        : ["-c", 'exec /bin/sh -c "$1" </dev/null', "sh", command];
+      const process = await vm.spawn("/bin/sh", args, { ...job.size, signal });
       job.process = process;
       void process.ended.catch(() => {});
       signal.throwIfAborted();
-      const latestSize = job.status.terminalSize;
-      if (
-        latestSize &&
-        "output" in process &&
-        (latestSize.cols !== process.cols || latestSize.rows !== process.rows)
-      ) {
-        process.resize(latestSize.cols, latestSize.rows);
+      const { cols, rows } = job.size;
+      if (cols !== process.cols || rows !== process.rows) {
+        process.resize(cols, rows);
       }
       job.status = { ...job.status, phase: "running" };
       this.#notify(job);
 
-      const drains =
-        "output" in process
-          ? [this.#collect(job, process.output, job.stdout)]
-          : [
-              this.#collect(job, process.stdout, job.stdout),
-              this.#collect(job, process.stderr, job.stderr),
-            ];
-      if ("stdin" in process) {
-        const writer = process.stdin.getWriter();
-        if (request.keepStdinOpen) job.stdin = writer;
-        else
-          void writer
-            .close()
-            .catch(() => {})
-            .finally(() => writer.releaseLock());
-      }
-      const [end] = await Promise.all([process.ended, ...drains]);
+      const [end] = await Promise.all([process.ended, this.#collect(job, process.output)]);
       if (end.type === "exit") {
         this.#finish(job, { phase: "exited", exitCode: end.code });
       } else if (end.type === "signal") {
@@ -207,8 +172,6 @@ export class ComputerJobs {
     } catch (error) {
       if (!signal.aborted) this.#finish(job, { phase: "failed", error: errorMessage(error) });
     } finally {
-      job.stdin?.releaseLock();
-      job.stdin = undefined;
       await job.process?.close().catch(() => {});
       job.process = undefined;
     }

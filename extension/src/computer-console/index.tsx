@@ -92,9 +92,9 @@ function Console() {
     (state?.phase === "starting"
       ? "Starting…"
       : bootId === undefined
-        ? "Start the computer from Settings to use its console."
+        ? "Start the computer to use its console."
         : locked
-          ? "Agent has control. Keyboard input is paused."
+          ? "Agent is controlling the console."
           : "");
   return (
     <ComputerView
@@ -105,7 +105,7 @@ function Console() {
         connection &&
         bootId !== undefined && (
           <button type="button" className={secondaryButton} onClick={reclaimConsole}>
-            Take back control
+            Take control
           </button>
         )
       }

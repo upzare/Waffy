@@ -48,6 +48,8 @@ export interface InputContainerProps {
   selectedText: string;
   files: File[];
   acceptedFileTypes: readonly string[];
+  onShareFolder: () => void;
+  sharingFolder: boolean;
   inputResetKey: number;
   features: FeatureFlags;
   skills: SkillSummary[];
