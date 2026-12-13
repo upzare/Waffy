@@ -15,7 +15,7 @@ function browserActionGuidance({ featureAutomation }: FeatureFlags): string {
   return `When asked to click, type, navigate or fill a form, reply directly. ${reply} Answer how-to questions normally.`;
 }
 
-const getBasePrompt: PromptBuilder = (flags, hasMcpTools, imageInput = true) => {
+const getChatPrompt: PromptBuilder = (flags, hasMcpTools, imageInput = true) => {
   const { featureSearch } = flags;
   const tools = [
     "getPageInfo for tab metadata only",
@@ -196,7 +196,7 @@ Use recallMemories once when asked about saved facts or when a needed preference
 export const EXECUTION_MEMORY_INSTRUCTIONS = `Use recallMemories once for missing personal details only. Follow the current task over memory. Save only lasting facts stated by the user. Never save plan assumptions, page or form data, secrets or payment details.`;
 
 export const PROMPTS = {
-  base: getBasePrompt,
+  chat: getChatPrompt,
   computer: getComputerPrompt,
   title: getTitlePrompt,
   t1: getT1Prompt,

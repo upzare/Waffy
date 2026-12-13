@@ -1,6 +1,6 @@
 import { tool } from "ai";
 import { z } from "zod";
-import { BASE_TOOLS } from "./base";
+import { CHAT_TOOLS } from "./chat";
 
 const coordinate = z.number().min(0).max(1000);
 const screenshotPoint = z.object({
@@ -128,9 +128,9 @@ export const T2_TOOLS = {
   webSearch: tool({
     description:
       "Find public links or missing facts without changing tabs. Returns titles, URLs and snippets.",
-    inputSchema: BASE_TOOLS.webSearch.inputSchema,
+    inputSchema: CHAT_TOOLS.webSearch.inputSchema,
   }),
-  webFetch: BASE_TOOLS.webFetch,
+  webFetch: CHAT_TOOLS.webFetch,
 };
 
 const taskStatusSchema = z.enum(["success", "failed", "suspended"]);

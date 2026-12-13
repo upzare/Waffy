@@ -68,7 +68,7 @@ export interface HistorySidebarProps {
   locked?: boolean;
 }
 
-export type MessageMode = "base" | "automate" | "computer";
+export type MessageMode = "chat" | "automate" | "computer";
 
 export interface PageSource {
   mention: string;
@@ -117,7 +117,7 @@ export interface Message {
     taskStatus?: string;
     computer?: ComputerCommandLog[];
   };
-  mode?: MessageMode;
+  mode?: MessageMode | "base"; // Older replies stored Chat as "base".
   aborted?: boolean;
 }
 
@@ -183,7 +183,7 @@ export type FeatureFlags = Pick<Settings, "featureSearch" | "featureAutomation" 
 export type ProviderId =
   "openai" | "anthropic" | "google" | "xai" | "groq" | "openrouter" | "browser-ai" | "custom";
 
-export type StageId = "base" | "computer" | "t1" | "t2" | "t3" | "step";
+export type StageId = "chat" | "computer" | "t1" | "t2" | "t3" | "step";
 
 export type ReasoningEffort =
   "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "default";

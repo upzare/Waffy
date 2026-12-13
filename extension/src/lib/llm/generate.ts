@@ -33,7 +33,7 @@ export async function generateStageText(
 
 export async function generateTitle(prompt: string, appSettings: AppSettings): Promise<string> {
   try {
-    return (await generateStageText("title", "base", prompt, appSettings)) || "Untitled";
+    return (await generateStageText("title", "chat", prompt, appSettings)) || "Untitled";
   } catch {
     return "Untitled";
   }
@@ -45,7 +45,7 @@ export async function generateWritingText(
   abortSignal: AbortSignal
 ): Promise<string> {
   const { provider, capabilities, options } = await loadStageModel(
-    "base",
+    "chat",
     appSettings,
     abortSignal
   );

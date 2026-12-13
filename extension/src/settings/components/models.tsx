@@ -53,7 +53,7 @@ const STAGE_GROUPS: StageGroup[] = [
     subtitle: "Use browser models for free and cloud models for more advanced tasks.",
     stages: [
       {
-        id: "base",
+        id: "chat",
         description: "Powers chat, page summaries, web search and writing tools.",
         recommendation: "Choose Browser AI or local models for free. For advanced reasoning, use cloud models.",
       },

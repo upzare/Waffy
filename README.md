@@ -19,6 +19,8 @@ Choose from built-in browser AI, a local model server such as Ollama or LM Studi
 
 ### Web page summaries and AI chat
 
+Each new conversation starts in Chat. Use `/computer`, `/automate`, or `/chat` with your message to switch modes. Waffy remembers the last mode in that conversation, including when you reopen it from history.
+
 - Ask questions about the current page or right-click it and choose **Summarize this page**. Waffy can read page text and look at screenshots for visual context.
 - Type `@` in chat to include another open tab or choose **Capture area** on Waffy’s in-page toolbar to attach part of the page as a screenshot.
 - Attach images, plain text, or PDFs up to 5 MB per file. Pin prompts you use often and revisit earlier conversations in chat history.
@@ -81,7 +83,7 @@ Choose a provider and a model for each stage in **Settings → Models**.
 
 | Stage     | What it does                                                     |
 | --------- | ---------------------------------------------------------------- |
-| Base      | Chat, web research, Draft & Rewrite, titles, and memory summaries |
+| Chat      | Chat, web research, Draft & Rewrite, titles, and memory summaries |
 | Computer  | Runs tasks in Waffy's Computer                                   |
 | Planning  | Turns a request into an automation plan                          |
 | Execution | Uses screenshots to interact with web pages                      |

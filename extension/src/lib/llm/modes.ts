@@ -1,16 +1,16 @@
 import type { ToolSet } from "ai";
 import { COMPUTER_TOOLS } from "@/lib/computer/tools";
 import { PROMPTS, type PromptBuilder } from "./prompts";
-import { BASE_TOOLS } from "@/lib/llm/tools/base";
+import { CHAT_TOOLS } from "@/lib/llm/tools/chat";
 import { reportStatus, T2_TOOLS } from "@/lib/llm/tools/automate";
 import { automationToolHandlers } from "./tools/handlers/automate";
 import { browserToolHandlers, type ToolHandlers } from "./tools/handlers/common";
 import type { FeatureFlags, StageId } from "@/types";
 
-export type StreamMode = "base" | "computer" | "t1" | "t2" | "t3";
+export type StreamMode = Exclude<StageId, "step">;
 
 export const STAGE_TOOL_ACCESS = {
-  base: { mcp: true, memory: true },
+  chat: { mcp: true, memory: true },
   computer: { mcp: true, memory: true },
   t1: { mcp: true, memory: true },
   t2: { mcp: true, memory: true },
@@ -25,8 +25,8 @@ interface ModeConfig {
   toolFeatures?: Partial<Record<string, keyof FeatureFlags>>;
 }
 
-const baseToolConfig = {
-  tools: BASE_TOOLS,
+const chatToolConfig = {
+  tools: CHAT_TOOLS,
   handlers: browserToolHandlers,
   toolFeatures: {
     webSearch: "featureSearch",
@@ -35,13 +35,13 @@ const baseToolConfig = {
 } satisfies Omit<ModeConfig, "prompt">;
 
 export const MODES: Record<StreamMode, ModeConfig> = {
-  base: {
-    ...baseToolConfig,
-    prompt: PROMPTS.base,
+  chat: {
+    ...chatToolConfig,
+    prompt: PROMPTS.chat,
   },
   computer: {
-    ...baseToolConfig,
-    tools: { ...baseToolConfig.tools, ...COMPUTER_TOOLS },
+    ...chatToolConfig,
+    tools: { ...CHAT_TOOLS, ...COMPUTER_TOOLS },
     prompt: PROMPTS.computer,
   },
   t1: {
