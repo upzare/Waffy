@@ -78,6 +78,12 @@ const config: webpack.Configuration = {
   module: {
     rules: [
       {
+        // Drop the unused provider factory call and its embedding-only MediaPipe import.
+        test: /[\\/]@browser-ai[\\/]core[\\/]dist[\\/]index\.mjs$/,
+        parser: { pureFunctions: ["createBrowserAI"] },
+        resolve: { alias: { "@mediapipe/tasks-text$": false } },
+      },
+      {
         test: /\.css$/i,
         oneOf: [
           { resourceQuery: /\braw\b/, type: "asset/source" },
