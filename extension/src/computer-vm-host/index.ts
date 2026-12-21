@@ -43,7 +43,6 @@ chrome.runtime.onConnect.addListener((port) => {
   const { signal } = controller;
   const client = {
     role,
-    channelName: port.name,
     port: role === "preview" ? Number(url.searchParams.get("port")) : undefined,
     signal,
     send(event: HostEvent) {

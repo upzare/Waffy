@@ -1,8 +1,8 @@
 import type { ApiKeys, ProviderId } from "@/types";
 
-export type CloudProviderId = Exclude<ProviderId, "browser-ai" | "custom">;
+export type CloudProviderId = Exclude<ProviderId, "browser-ai" | "custom" | "waffy">;
 
-export interface ProviderMeta {
+interface ProviderMeta {
   id: CloudProviderId;
   label: string;
   shortLabel: string;
@@ -11,42 +11,26 @@ export interface ProviderMeta {
   docsUrl: string;
 }
 
-export interface BrowserAIProviderMeta {
-  id: "browser-ai";
-  label: string;
-  shortLabel: string;
-  description: string;
-  placeholder: string;
-  docsUrl: string;
-}
+export const WAFFY_PROVIDER = {
+  id: "waffy",
+  label: "Waffy",
+  shortLabel: "Waffy",
+  model: "Auto",
+} as const;
 
-export const BROWSER_AI_PROVIDER: BrowserAIProviderMeta = {
+export const BROWSER_AI_PROVIDER = {
   id: "browser-ai",
   label: "Browser AI",
   shortLabel: "Browser AI",
   description: "On-device Chromium models (Chrome/Edge/Brave when available). No API key required.",
-  placeholder: "",
-  docsUrl: "https://www.browser-ai.dev/docs/ai-sdk-v6/core/installation",
-};
+} as const;
 
-export interface CustomProviderMeta {
-  id: "custom";
-  label: string;
-  shortLabel: string;
-  description: string;
-  placeholder: string;
-  docsUrl: string;
-}
-
-export const CUSTOM_PROVIDER: CustomProviderMeta = {
+export const CUSTOM_PROVIDER = {
   id: "custom",
   label: "Custom API",
   shortLabel: "Custom",
-  description:
-    "OpenAI-compatible endpoint. Configure URL, API key, and model in Custom API Endpoint settings.",
   placeholder: "sk-...",
-  docsUrl: "",
-};
+} as const;
 
 export const PROVIDERS: ProviderMeta[] = [
   {
@@ -107,9 +91,10 @@ export function isCloudProvider(provider: ProviderId): provider is CloudProvider
   return Object.hasOwn(PROVIDER_META_BY_ID, provider);
 }
 
-export function getProviderMeta(
-  id: ProviderId
-): ProviderMeta | BrowserAIProviderMeta | CustomProviderMeta {
+export function getProviderMeta(id: ProviderId) {
+  if (id === "waffy") {
+    return WAFFY_PROVIDER;
+  }
   if (id === "browser-ai") {
     return BROWSER_AI_PROVIDER;
   }

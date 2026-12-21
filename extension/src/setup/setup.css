@@ -7,6 +7,19 @@
   font-family: var(--font-sans);
 }
 
+@media (width >= 64rem) {
+  /* Center the two columns of content while the panel backgrounds reach both edges. */
+  .setup-layout {
+    --setup-width: min(100vw, 1500px);
+    --setup-gutter: calc((100vw - var(--setup-width)) / 2);
+    grid-template-columns: calc(var(--setup-gutter) + var(--setup-width) * 0.46) minmax(0, 1fr);
+  }
+
+  .setup-inset {
+    padding-inline: 3rem calc(3rem + var(--setup-gutter));
+  }
+}
+
 .setup-noise {
   background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.75' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.45'/%3E%3C/svg%3E");
 }

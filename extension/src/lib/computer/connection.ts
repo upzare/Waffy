@@ -12,7 +12,6 @@ export interface ComputerConnection {
   request<T extends ComputerCommand>(command: T, signal?: AbortSignal): Promise<CommandResult<T>>;
   input(event: ComputerInput): void;
   close(): void;
-  bluetoothChannel(): BroadcastChannel;
 }
 
 export async function connectComputer(
@@ -67,7 +66,6 @@ export async function connectComputer(
 
   return {
     close,
-    bluetoothChannel: () => new BroadcastChannel(name + ":bluetooth"),
     input(event) {
       if (open) channel.postMessage(event);
     },

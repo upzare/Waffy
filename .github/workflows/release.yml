@@ -40,6 +40,8 @@ jobs:
         env:
           POSTHOG_PROJECT_TOKEN: ${{ vars.POSTHOG_PROJECT_TOKEN }}
           POSTHOG_HOST: ${{ vars.POSTHOG_HOST }}
+          WAFFY_AUTH_URL: ${{ vars.WAFFY_AUTH_URL }}
+          WAFFY_INFERENCE_URL: ${{ vars.WAFFY_INFERENCE_URL }}
 
       - name: Create GitHub release
         uses: softprops/action-gh-release@v2

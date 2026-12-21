@@ -1,4 +1,5 @@
 import type { UsbDeviceKey, WorkerKernel } from "unkernel/web";
+import { equalJson } from "@/lib/utils";
 import { type ComputerSettings, type DeviceBinding, type SerialKey } from "./config";
 import { unkernel } from "./sdk";
 
@@ -24,7 +25,6 @@ export class Devices {
           attached,
           error,
         })) ?? [],
-      bluetooth: Boolean(this.vm.bluetooth),
     };
   }
 
@@ -45,16 +45,11 @@ export class Devices {
     const sdk = await unkernel();
     const available = (await sdk.webSerial()?.getPorts()) ?? [];
     const matches = available.filter((port) => {
-      const info = port.getInfo();
-      return (
-        info.usbVendorId === key.usbVendorId &&
-        info.usbProductId === key.usbProductId &&
-        info.bluetoothServiceClassId === key.bluetoothServiceClassId &&
-        !ports.states.some(({ slot }) => {
-          const attached = ports.backend(slot);
-          return attached instanceof sdk.WebSerialBackend && attached.port === port;
-        })
-      );
+      if (!equalJson(port.getInfo(), key)) return false;
+      return !ports.states.some(({ slot }) => {
+        const attached = ports.backend(slot);
+        return attached instanceof sdk.WebSerialBackend && attached.port === port;
+      });
     });
     if (matches.length !== 1)
       throw new Error("Chrome could not find a unique available serial port.");

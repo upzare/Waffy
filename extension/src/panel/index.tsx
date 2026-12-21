@@ -68,7 +68,6 @@ import { loadBrowserAIInfo } from "@/lib/llm/browser-ai";
 import { getStageConfig } from "@/lib/llm/model";
 import { loadModelCatalog } from "@/lib/llm/model-catalog";
 import { modelNotices } from "@/lib/llm/model-notices";
-import { isCloudProvider } from "@/lib/llm/providers";
 import { generateTitle } from "@/lib/llm/generate";
 import {
   buildConversationMessages,
@@ -83,6 +82,7 @@ import type { TaskStatus } from "@/lib/llm/tools/automate";
 import { errorMessage, USER_INTERRUPTED_MESSAGE } from "@/lib/errors";
 import { initAnalytics } from "@/lib/posthog";
 import { useAppNotices } from "@/lib/use-app-notices";
+import { readProfile } from "@/lib/auth";
 import HistorySidebar from "./components/history-sidebar";
 import WorkingDialog from "./components/working-dialog";
 import Hero from "./components/hero";
@@ -488,13 +488,17 @@ const App = () => {
     const stages = modelStagesForMode(mode);
     const { models } = settings.settings;
     const providers = stages.map((stage) => getStageConfig(models, stage).provider);
-    const [latestBrowserAI, catalogState] = await Promise.all([
+    const signedIn = !providers.includes("waffy") || !!(await readProfile());
+    const [latestBrowserAI, latestCatalog] = await Promise.all([
       providers.includes("browser-ai") ? loadBrowserAIInfo() : undefined,
-      providers.some(isCloudProvider) ? loadModelCatalog() : undefined,
+      loadModelCatalog(signedIn ? providers : providers.filter((id) => id !== "waffy")),
     ]);
-    const latestCatalog = catalogState?.catalog;
     if (latestBrowserAI) setBrowserAI(latestBrowserAI);
-    const [issue] = modelNotices(settings, latestBrowserAI, { stages, catalog: latestCatalog });
+    const [issue] = modelNotices(settings, latestBrowserAI, {
+      stages,
+      catalog: latestCatalog,
+      signedIn,
+    });
     if (issue) {
       toast.error(issue.message);
       return;

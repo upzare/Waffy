@@ -57,6 +57,7 @@ type StageEvent =
 const MAX_SDK_TOOL_STEPS = 10;
 const hasResponseText: StopCondition<ToolSet> = ({ steps }) => Boolean(steps.at(-1)?.text.trim());
 const CONTEXT_LIMIT_ERRORS = [
+  /\b(?:input|payload)_too_large\b/i,
   /\b(?:model_)?context_(?:length|window)_exceeded\b/i,
   /\bmax(?:imum)? context (?:length|window|size)\b/i,
   /\bcontext (?:length|window|size|limit)(?: limit)? (?:(?:is|was|has been) )?(?:exceeded|reached)\b/i,

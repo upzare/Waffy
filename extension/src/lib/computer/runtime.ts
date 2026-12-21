@@ -2,7 +2,6 @@ import type { TailscaleEvent, WorkerKernel } from "unkernel/web";
 import { equalJson } from "@/lib/utils";
 import { errorMessage } from "@/lib/errors";
 import { interruptSavedComputerCommands, saveComputerCommandLog } from "@/lib/db";
-import { receiveBluetooth } from "./bluetooth";
 import { createComputerCommandLog, followComputerCommand } from "./command-log";
 import {
   validateComputer,
@@ -40,7 +39,6 @@ export interface Client {
   role: ViewRole;
   port?: number;
   signal: AbortSignal;
-  channelName: string;
   send(event: HostEvent): void;
   consoleBoot?: number;
   consoleReclaimed?: boolean;
@@ -125,7 +123,6 @@ export class ComputerRuntime {
   #consoleChanged = new Set<() => void>();
   #log = "";
   #identityWrites = Promise.resolve();
-  #bridge?: { owner: Client; close: () => void };
   #jobs = new ComputerJobs();
 
   async #initialize() {
@@ -159,18 +156,6 @@ export class ComputerRuntime {
       this.#clients.delete(client);
       if (this.#consoleOwner === client) this.#setConsoleOwner();
       if (client.role === "display") this.#running?.vm.evdev?.releaseAll();
-      if (this.#bridge?.owner === client) {
-        const bluetooth = this.#running?.vm.bluetooth;
-        this.#bridge.close();
-        this.#bridge = undefined;
-        void this.#serialize(async () => {
-          if (!this.#bridge && bluetooth === this.#running?.vm.bluetooth) {
-            await bluetooth?.detach();
-          }
-        }).catch((error) =>
-          console.error("Could not disconnect the guest Bluetooth controller.", error)
-        );
-      }
     };
   }
 
@@ -340,8 +325,6 @@ export class ComputerRuntime {
 
   #didExit(running: Running, error?: string) {
     if (this.#running !== running) return;
-    this.#bridge?.close();
-    this.#bridge = undefined;
     this.#running = undefined;
     this.#setConsoleOwner();
     this.#publish({
@@ -435,7 +418,7 @@ export class ComputerRuntime {
   async request(client: Client, command: ComputerCommand): Promise<CommandResult> {
     await this.#initialize();
     if (client.role === "agent") return this.#agent(client, command);
-    if (client.role === "settings") return this.#settings(client, command);
+    if (client.role === "settings") return this.#settings(command);
     if (client.role === "setup" && command.type === "power" && command.action === "start") {
       await this.#runningKernel();
       return this.#publicStatus();
@@ -606,34 +589,7 @@ export class ComputerRuntime {
     return this.#running;
   }
 
-  async #connectBluetooth(client: Client) {
-    const running = this.#requireRunning();
-    const { bluetooth } = running.vm;
-    if (!bluetooth) throw new Error("Enable Bluetooth and reboot first.");
-    const sdk = await unkernel();
-    const link = await receiveBluetooth(new BroadcastChannel(client.channelName + ":bluetooth"));
-    try {
-      await this.#serialize(async () => {
-        if (this.#running !== running || !this.#clients.has(client)) {
-          throw new Error("The computer or Bluetooth picker closed.");
-        }
-        this.#bridge?.close();
-        this.#bridge = undefined;
-        await bluetooth.detach();
-        await bluetooth.attach(new sdk.VirtualLeController({ central: link.central }));
-        if (!this.#clients.has(client)) {
-          await bluetooth.detach();
-          throw new Error("The Bluetooth picker closed.");
-        }
-        this.#bridge = { owner: client, close: link.close };
-      });
-    } catch (error) {
-      link.close();
-      throw error;
-    }
-  }
-
-  async #settings(client: Client, command: ComputerCommand): Promise<CommandResult> {
+  async #settings(command: ComputerCommand): Promise<CommandResult> {
     const storage = this.#storage!;
     switch (command.type) {
       case "power":
@@ -668,7 +624,7 @@ export class ComputerRuntime {
         return;
       }
       case "device-status":
-        return this.#running?.devices.status() ?? { bluetooth: false, serial: [], usb: [] };
+        return this.#running?.devices.status() ?? { usb: [], serial: [] };
       case "usb-attach":
       case "serial-attach":
         return this.#serialize(async () => {
@@ -688,8 +644,6 @@ export class ComputerRuntime {
             binding: { kind: command.kind, slot: command.slot },
           });
         });
-      case "bluetooth-connect":
-        return this.#connectBluetooth(client);
       default:
         throw new Error("This action is unavailable in computer settings.");
     }
