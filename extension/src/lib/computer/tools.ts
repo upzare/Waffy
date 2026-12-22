@@ -9,14 +9,20 @@ import {
   computerDisplayPage,
   maxExportPathLength,
   powerActions,
+  previewPath,
   type ComputerCommand,
   type ComputerCommandTarget,
+  type GuestRequest,
   type RunCommand,
 } from "./protocol";
 import { errorMessage, toolError } from "@/lib/errors";
 import type { BrowserToolResult, ToolHandlers } from "@/lib/llm/tools/handlers/common";
 
 const jobId = z.uuid().describe("Job ID from runCommand or listJobs.");
+const guestPage = z.object({
+  port: z.number().int().min(1).max(65_535),
+  path: z.string().max(4_096).describe("HTTP path including any query, e.g. / or /docs?page=2."),
+});
 
 export const COMPUTER_TOOLS = {
   status: tool({
@@ -98,13 +104,13 @@ export const COMPUTER_TOOLS = {
     description: "Show the guest desktop in a tab.",
     inputSchema: z.object({}),
   }),
+  openPreview: tool({
+    description: "Open the guest web page at the specified port and path in a Preview tab.",
+    inputSchema: guestPage,
+  }),
   fetchLocal: tool({
-    description:
-      "Check a guest HTTP server. Returns status, preview link and available text.",
-    inputSchema: z.object({
-      port: z.number().int().min(1).max(65_535),
-      path: z.string().max(4_096).describe("HTTP path, e.g. /health."),
-    }),
+    description: "Check a guest HTTP server. Returns status, previewUrl and available text.",
+    inputSchema: guestPage,
   }),
   shareFiles: tool({
     description:
@@ -191,7 +197,7 @@ export function createComputerToolSession(signal: AbortSignal, tracker?: Compute
     });
   }
 
-  function openView(page: typeof computerConsolePage | typeof computerDisplayPage) {
+  function openView(page: string) {
     return execute(async () => {
       signal.throwIfAborted();
       if (closed) throw new Error("The computer turn has ended.");
@@ -232,6 +238,7 @@ export function createComputerToolSession(signal: AbortSignal, tracker?: Compute
       writeConsole: vmTool("computer-console-input"),
       openConsole: () => openView(computerConsolePage),
       openDisplay: () => openView(computerDisplayPage),
+      openPreview: ({ port, path }: GuestRequest) => openView(previewPath(port, path)),
       fetchLocal: vmTool("computer-fetch"),
       shareFiles,
     } satisfies Record<keyof typeof COMPUTER_TOOLS, ToolHandlers[string]>,

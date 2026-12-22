@@ -6,6 +6,7 @@ import Browser from "webextension-polyfill";
 import { APICallError, UnsupportedFunctionalityError, type ModelMessage } from "ai";
 import { ErrorReportingProvider, useErrorReporting } from "@/components/notices";
 import { RunningCommands } from "./components/commands-container";
+import { ComputerMenu } from "./components/computer-menu";
 import { SharedFolder } from "./components/shared-folder";
 import { ErrorContainer } from "./components/error-container";
 import Header from "./components/header";
@@ -146,7 +147,7 @@ const App = () => {
   const computerRecord = useComputerRecord();
   const sharedFolder = useSharedFolder();
   const composerMode = readPromptControls(message, messages).mode;
-  const { notices, catalogState, browserAI, setBrowserAI } = useAppNotices(
+  const { notices, computer, catalogState, browserAI, setBrowserAI } = useAppNotices(
     appSettings,
     computerRecord,
     { stages: modelStagesForMode(composerMode) }
@@ -1050,8 +1051,14 @@ const App = () => {
           selectedText={selectedText}
           files={files}
           acceptedFileTypes={acceptedFileTypes}
-          onShareFolder={sharedFolder.share}
-          sharingFolder={!!sharedFolder.folder}
+          computerMenu={
+            <ComputerMenu
+              anchor={textareaRef}
+              connection={computer.connection}
+              phase={computer.state?.phase}
+              onShareFolder={isGenerating || sharedFolder.folder ? undefined : sharedFolder.share}
+            />
+          }
           inputResetKey={inputResetKey}
           features={features}
           skills={skills}

@@ -48,8 +48,7 @@ export interface InputContainerProps {
   selectedText: string;
   files: File[];
   acceptedFileTypes: readonly string[];
-  onShareFolder: () => void;
-  sharingFolder: boolean;
+  computerMenu: React.ReactNode;
   inputResetKey: number;
   features: FeatureFlags;
   skills: SkillSummary[];

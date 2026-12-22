@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
-import { ComputerView } from "../components/computer-view";
+import { ComputerMessage, ComputerView } from "../components/computer-view";
 import { useComputerConnection } from "@/lib/computer/hooks";
 import { errorMessage } from "@/lib/errors";
 import { secondaryButton } from "@/settings/styles";
@@ -85,21 +85,11 @@ function Console() {
     );
   }
 
-  const status =
-    error ||
-    connectionError ||
-    state?.error ||
-    (state?.phase === "starting"
-      ? "Starting…"
-      : bootId === undefined
-        ? "Start the computer to use its console."
-        : locked
-          ? "Agent is controlling the console."
-          : "");
+  const status = error || state?.error || (locked ? "Agent is controlling the console." : "");
   return (
     <ComputerView
       title="Console"
-      status={status}
+      status={bootId !== undefined ? status : undefined}
       actions={
         locked &&
         connection &&
@@ -110,9 +100,18 @@ function Console() {
         )
       }
     >
-      <div className="min-h-0 flex-1 overflow-hidden bg-[#070807] p-3" aria-label="Linux terminal">
-        <div ref={area} className="h-full" />
-      </div>
+      {bootId === undefined ? (
+        <ComputerMessage state={state} error={connectionError}>
+          Start the computer to use the console.
+        </ComputerMessage>
+      ) : (
+        <div
+          className="min-h-0 flex-1 overflow-hidden bg-[#070807] p-3"
+          aria-label="Linux terminal"
+        >
+          <div ref={area} className="h-full" />
+        </div>
+      )}
     </ComputerView>
   );
 }
