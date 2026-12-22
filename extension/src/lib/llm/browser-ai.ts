@@ -1,5 +1,5 @@
 import {
-  BrowserAIChatLanguageModel,
+  browserAI,
   doesBrowserSupportBrowserAI,
   type BrowserAIChatSettings,
 } from "@browser-ai/core";
@@ -42,8 +42,7 @@ export function createBrowserAIModel(
   inputs: readonly BrowserAIInput[] = ["text"]
 ) {
   const language = getBrowserAILanguage();
-  // The combined provider also bundles MediaPipe's remote embedding loader.
-  return new BrowserAIChatLanguageModel("text", {
+  return browserAI("text", {
     expectedInputs: inputs.map((type) =>
       type === "text" ? { type, languages: [language] } : { type }
     ),

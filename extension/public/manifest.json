@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Waffy - AI Copilot for Web",
   "short_name": "Waffy",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "description": "AI browser assistant with its own Linux computer. Browser automation, writing tools, on-device AI and memory with Skills & MCP.",
   "homepage_url": "https://waffy.io",
   "icons": {

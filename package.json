@@ -12,6 +12,7 @@
   "license": "Apache-2.0",
   "private": true,
   "scripts": {
+    "postinstall": "patch-package --error-on-fail --error-on-warn",
     "build": "bun run --filter waffy-extension build",
     "dev": "bun run --filter waffy-extension dev",
     "start": "bun run --filter waffy-extension start",
@@ -21,5 +22,8 @@
   },
   "workspaces": [
     "extension"
-  ]
+  ],
+  "devDependencies": {
+    "patch-package": "8.0.1"
+  }
 }
