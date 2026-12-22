@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { createRoot } from "react-dom/client";
-import { ComputerView } from "../components/computer-view";
+import { ComputerMessage, ComputerView } from "../components/computer-view";
 import { useComputerConnection } from "@/lib/computer/hooks";
 import type { ScreenInput } from "@/lib/computer/protocol";
 import { errorMessage } from "@/lib/errors";
@@ -91,21 +91,25 @@ function Display() {
       dy: event.movementY,
     });
   }
+  const showDisplay = running && hasFrame && !frameError;
   return (
-    <ComputerView
-      title="Display"
-      status={
-        error ||
-        frameError ||
-        state?.error ||
-        (running
-          ? hasFrame
-            ? ""
-            : "Waiting for a graphical app."
-          : "Start the computer with a virtual display enabled.")
-      }
-    >
-      <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-1 place-items-center overflow-hidden p-4">
+    <ComputerView title="Display" status={showDisplay ? state?.error : undefined}>
+      {!showDisplay && (
+        <ComputerMessage state={state} error={error || frameError}>
+          {running
+            ? "Waiting for a graphical app."
+            : state?.phase === "running"
+              ? "Enable the virtual display and reboot the computer."
+              : "Start the computer to use the display."}
+        </ComputerMessage>
+      )}
+      <div
+        className={
+          showDisplay
+            ? "grid min-h-0 flex-1 grid-cols-1 grid-rows-1 place-items-center overflow-hidden p-4"
+            : "hidden"
+        }
+      >
         {running && (
           <canvas
             ref={canvas}

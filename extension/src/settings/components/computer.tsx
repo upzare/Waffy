@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Monitor, Power, Terminal, Play, RotateCw } from "lucide-react";
+import { AppWindow, Monitor, Power, Terminal, Play, RotateCw } from "lucide-react";
 import toast from "react-hot-toast";
 import { debian, kernelVersion, unkernelReleaseUrl } from "@/lib/computer/boot-library";
 import { networkModes, type ComputerSettings } from "@/lib/computer/config";
@@ -9,7 +9,7 @@ import { useErrorReporting } from "@/components/notices";
 import {
   computerConsolePage,
   computerDisplayPage,
-  previewPath,
+  computerPreviewPage,
   type ComputerState,
   type PowerAction,
 } from "@/lib/computer/protocol";
@@ -78,7 +78,6 @@ export default function ComputerSection({
   const [pending, setPending] = useState(false);
   const lock = useRef(false);
   const [feedback, setFeedback] = useState<string>();
-  const [port, setPort] = useState(8000);
   const [diagnostics, setDiagnostics] = useState<{ log: string; cmdline?: string }>();
   const phase = state?.phase;
   const running = phase === "running";
@@ -185,6 +184,10 @@ export default function ComputerSection({
                 Display
               </Action>
             )}
+          <Action click={() => openView(computerPreviewPage)}>
+            <AppWindow size={15} aria-hidden />
+            Preview
+          </Action>
         </div>
         {feedback && (
           <p role="status" className="mt-3 text-sm text-green">
@@ -226,18 +229,6 @@ export default function ComputerSection({
                 )}
               </div>
             )}
-          {running && (
-            <div className="flex flex-wrap items-end gap-2 border-t border-white/10 pt-3">
-              <div className="w-40">
-                <ComputerField label="Guest web server port">
-                  <NumberControl min={1} max={65535} value={port} change={setPort} />
-                </ComputerField>
-              </div>
-              {Number.isInteger(port) && port >= 1 && port <= 65535 && (
-                <UtilityLink href={previewPath(port)}>Open preview</UtilityLink>
-              )}
-            </div>
-          )}
           {running && state?.network && (
             <p className={panelSubtitle}>Active network is {networkModes[state.network]}.</p>
           )}

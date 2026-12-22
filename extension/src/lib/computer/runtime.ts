@@ -37,7 +37,6 @@ export type ViewRole =
 
 export interface Client {
   role: ViewRole;
-  port?: number;
   signal: AbortSignal;
   send(event: HostEvent): void;
   consoleBoot?: number;
@@ -450,7 +449,7 @@ export class ComputerRuntime {
       return { revision };
     }
     if (client.role === "preview" && command.type === "preview-fetch" && vm) {
-      return guestPage(vm, client.port ?? 0, command.path);
+      return guestPage(vm, command.port, command.path);
     }
     throw new Error("This action is unavailable in this computer view.");
   }

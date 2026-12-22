@@ -84,6 +84,7 @@ export type DiskStatus = {
   usage?: number;
   attached: boolean;
 };
+export type GuestRequest = { port: number; path: string };
 export type GuestResponse = { status: number; contentType: string; body: Blob; location?: string };
 export const maxExportPathLength = 4_096;
 export type GuestFile = { filename: string; blob: Blob };
@@ -114,7 +115,7 @@ interface Commands {
   "console-open": [object, string];
   "console-reclaim": [object, void];
   "display-frame": [{ since?: string }, { revision: string; frame?: DisplayFrame | null }];
-  "preview-fetch": [{ path: string }, GuestResponse];
+  "preview-fetch": [GuestRequest, GuestResponse];
   "computer-status": [object, ComputerStatus];
   "computer-run": [RunCommand & { target?: ComputerCommandTarget }, ComputerJob];
   "computer-jobs": [object, ComputerJob[]];
@@ -125,7 +126,7 @@ interface Commands {
   "computer-console-control": [{ action: "take" | "release" }, JobOutput | void];
   "computer-console-input": [{ text: string }, void];
   "computer-fetch": [
-    { port: number; path: string },
+    GuestRequest,
     { status: number; contentType: string; text?: string; truncated: boolean; previewUrl: string },
   ];
   "computer-export-file": [{ path: string }, GuestFile];

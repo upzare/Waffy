@@ -26,6 +26,8 @@ export function getToolActivityLabel(toolName: string): string {
       return "Switching console control...";
     case "openDisplay":
       return "Opening the display...";
+    case "openPreview":
+      return "Opening the preview...";
     case "listJobs":
       return "Listing computer jobs...";
     case "writeJob":

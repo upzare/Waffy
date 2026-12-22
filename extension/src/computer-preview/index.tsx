@@ -1,39 +1,45 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
-import { ComputerView } from "../components/computer-view";
+import { ComputerMessage, ComputerView } from "../components/computer-view";
 import type { ComputerConnection } from "@/lib/computer/connection";
 import { useComputerConnection } from "@/lib/computer/hooks";
+import { previewPath, type GuestRequest } from "@/lib/computer/protocol";
 import { errorMessage } from "@/lib/errors";
-import { secondaryButton, textInput } from "@/settings/styles";
+import { cn } from "@/lib/utils";
+import { fieldLabel, primaryButton, textInput } from "@/settings/styles";
 import "@/stylesheets/globals.css";
 
+document.title = "Preview · Waffy Computer";
+
 const query = new URLSearchParams(location.search);
-const port = Number(query.get("port"));
-const valid = Number.isInteger(port) && port > 0 && port <= 65_535;
-const guest = `http://127.0.0.1:${port}/`;
+const initialPath = query.get("path") || "/";
+const portParam = query.get("port") ?? "";
+const initialPort = /^\d+$/.test(portParam) ? Number(portParam) : 0;
+const initialRequest =
+  initialPort > 0 && initialPort <= 65_535 ? { port: initialPort, path: initialPath } : undefined;
+
 const protection =
   "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; img-src blob: data:; font-src blob: data:; form-action 'none'\">";
 const baseStyle =
   "<style>body{color-scheme:light;margin:20px}img{max-width:100%}pre{white-space:pre-wrap;overflow-wrap:anywhere}</style>";
 
-function relativePath(path: string, base = "/") {
-  if (!valid) return;
-  const origin = new URL(guest);
-  const url = URL.parse(path, new URL(base, origin));
-  if (url?.origin !== origin.origin || url.username || url.password) return;
-  const pathPrefix = url.pathname.startsWith("//") ? "/." : "";
-  return pathPrefix + url.pathname + url.search;
-}
-
 async function previewDocument(
   connection: ComputerConnection,
-  requested: string,
+  { port, path: requested }: GuestRequest,
   objects: Set<string>,
   signal: AbortSignal
 ) {
+  const origin = new URL(`http://127.0.0.1:${port}/`);
+  function relativePath(path: string, base = "/") {
+    const url = URL.parse(path, new URL(base, origin));
+    if (url?.origin !== origin.origin || url.username || url.password) return;
+    const pathPrefix = url.pathname.startsWith("//") ? "/." : "";
+    return pathPrefix + url.pathname + url.search;
+  }
+
   let path = relativePath(requested);
   if (!path) throw new Error("Enter a path on the guest web server.");
-  const load = (path: string) => connection.request({ type: "preview-fetch", path }, signal);
+  const load = (path: string) => connection.request({ type: "preview-fetch", port, path }, signal);
   let response = await load(path);
   for (
     let redirects = 0;
@@ -136,21 +142,22 @@ async function previewDocument(
 }
 
 function Preview() {
-  const [path, setPath] = useState(() => relativePath(query.get("path") ?? "/") ?? "/");
-  const [request, setRequest] = useState({ path });
+  const [port, setPort] = useState(initialRequest?.port.toString() ?? "");
+  const [path, setPath] = useState(initialPath);
+  const [request, setRequest] = useState<GuestRequest | undefined>(initialRequest);
   const [result, setResult] = useState("");
   const [status, setStatus] = useState("");
-  const { connection, state, error } = useComputerConnection({ enabled: valid });
+  const { connection, state, error } = useComputerConnection();
   const bootId = state?.phase === "running" ? state.bootId : undefined;
   const running = bootId !== undefined;
-  const frame = useRef<HTMLIFrameElement>(null);
+
   useEffect(() => {
-    if (bootId === undefined || !connection) return;
+    if (bootId === undefined || !connection || !request) return;
     const controller = new AbortController();
     const blobs = new Set<string>();
     setResult("");
     setStatus("Loading…");
-    void previewDocument(connection, request.path, blobs, controller.signal).then(
+    void previewDocument(connection, request, blobs, controller.signal).then(
       (page) => {
         if (controller.signal.aborted) return;
         setResult(page.html);
@@ -169,58 +176,82 @@ function Preview() {
     };
   }, [connection, request, bootId]);
 
+  function navigate(port: number, path: string) {
+    history.replaceState(null, "", previewPath(port, path));
+    setPort(String(port));
+    setPath(path);
+    setRequest({ port, path });
+  }
+
   function submit(event: FormEvent) {
     event.preventDefault();
-    setRequest({ path });
+    if (running && connection) navigate(Number(port), path || "/");
   }
 
   return (
     <ComputerView
-      title={valid ? `Preview · ${port}` : "Preview"}
-      status={
-        error ||
-        state?.error ||
-        (!valid
-          ? "Choose a port in Computer Settings."
-          : !running
-            ? "Start the computer to load this page."
-            : status)
-      }
+      title={request ? `Preview · ${request.port}` : "Preview"}
+      status={running && result ? status : undefined}
     >
-      {valid && (
-        <form className="flex gap-2 border-b border-white/10 px-3 py-2" onSubmit={submit}>
+      <form
+        className="grid grid-cols-[6.5rem_minmax(0,1fr)_auto] items-end gap-2 border-b border-white/10 px-4 py-3 sm:gap-3"
+        onSubmit={submit}
+      >
+        <label className={`grid min-w-0 gap-1.5 ${fieldLabel}`}>
+          Port
           <input
-            aria-label="URL path"
-            value={path}
-            onChange={(event) => setPath(event.target.value)}
-            className={`${textInput} min-w-0 flex-1`}
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={65535}
+            required
+            autoFocus={!initialRequest}
+            placeholder="8000"
+            value={port}
+            onChange={(event) => setPort(event.target.value)}
+            className={`${textInput} min-w-0`}
           />
-          <button
-            type="submit"
-            className={`${secondaryButton} shrink-0`}
-            disabled={!running || !connection}
-          >
-            Load
-          </button>
-        </form>
+        </label>
+        <label className={`grid min-w-0 gap-1.5 ${fieldLabel}`}>
+          URL path
+          <input
+            value={path}
+            placeholder="/"
+            onChange={(event) => setPath(event.target.value)}
+            className={`${textInput} min-w-0`}
+          />
+        </label>
+        <button
+          type="submit"
+          className={cn(primaryButton, "py-3 disabled:cursor-not-allowed disabled:opacity-40")}
+          disabled={!running || !connection}
+        >
+          Load
+        </button>
+      </form>
+      {running && request && result ? (
+        <iframe
+          title="Guest website"
+          sandbox="allow-same-origin"
+          srcDoc={result}
+          className="min-h-0 flex-1 bg-white"
+          onLoad={(event) => {
+            event.currentTarget.contentDocument?.addEventListener("click", (event) => {
+              const link = (event.target as Element | null)?.closest?.("a[data-guest-link]");
+              const destination = link?.getAttribute("data-guest-link");
+              if (!destination) return;
+              event.preventDefault();
+              navigate(request.port, destination);
+            });
+          }}
+        />
+      ) : (
+        <ComputerMessage state={state} error={error}>
+          {running
+            ? status || "Enter the port of a web server running on Waffy's Computer."
+            : "Start the computer to load a preview."}
+        </ComputerMessage>
       )}
-      <iframe
-        ref={frame}
-        title="Guest website"
-        sandbox="allow-same-origin"
-        srcDoc={running ? result : ""}
-        className="min-h-0 flex-1 bg-white"
-        onLoad={() => {
-          frame.current?.contentDocument?.addEventListener("click", (event) => {
-            const link = (event.target as Element | null)?.closest?.("a[data-guest-link]");
-            const destination = link?.getAttribute("data-guest-link");
-            if (!destination) return;
-            event.preventDefault();
-            setPath(destination);
-            setRequest({ path: destination });
-          });
-        }}
-      />
     </ComputerView>
   );
 }

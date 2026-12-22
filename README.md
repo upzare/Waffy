@@ -67,9 +67,13 @@ Waffy provisions one local ARM64 Debian computer on installation. First-run setu
 
 Use `/computer` to have Waffy run tasks in the guest. For example, ask it to clone a repository into its home directory, install dependencies, run tests, and start a local service. Commands return a job ID and run while the agent does other work. The side panel shows each command, recent output, and its exit status, and saves them with the conversation. The agent can read new output, send terminal input, interrupt jobs, and check a guest web server. The guest and active jobs can continue after the chat panel closes while Chrome stays open.
 
-To share a shell with the agent, ask it to work in the live console and hand it back when finished. Open **Settings → Computer → Console** to watch the output. Keyboard input pauses while the agent has control. It returns when the agent finishes or you select **Stop** in chat. You can also use **Take back control** in the console.
+Use the three-dot menu on the left of the chat input to **Start** Waffy's Computer. While it's running, the menu offers **Reboot** and **Power off**. Choose **Console**, **Display**, or **Preview** to open that view in a browser tab.
 
-Click the folder icon beside the paperclip to share a local folder with Waffy's Computer. Use `/computer` to access all its files and subfolders at `/mnt/shared`. Edits and deletions affect the original files. Click **×** above the composer to disconnect. Changing conversations, closing the panel, or restarting the computer also disconnects the folder.
+Ask Waffy to show a web app running on its computer. It can open **Preview** directly at the app's port and path or share a link that loads the same page. You can also enter a port and URL path in **Preview** and select **Load**. The path defaults to `/`.
+
+To share a shell with the agent, ask it to work in the live console and hand it back when finished. Open **Console** to watch the output. Keyboard input pauses while the agent has control. It returns when the agent finishes or you select **Stop** in chat. You can also use **Take back control** in the console.
+
+Choose **Share Folder** from the same menu to share a local folder with Waffy's Computer. Use `/computer` to access all its files and subfolders at `/mnt/shared`. Edits and deletions affect the original files. Click **×** above the composer to disconnect. Changing conversations, closing the panel, or restarting the computer also disconnects the folder.
 
 Ask Waffy's Computer to share files from the guest. Chrome downloads them automatically using your download settings.
 
