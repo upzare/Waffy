@@ -28,7 +28,10 @@ export function modelReasoningOptions(
   config: ModelConfig,
   model: ModelCapabilities | undefined
 ): ReasoningOptions {
-  if (!model?.reasoning) return {};
+  if (!model?.reasoning) {
+    if (config.provider === "waffy") return { providerOptions: { openai: { store: false } } };
+    return {};
+  }
   const selection = getReasoningSelection(model, config.reasoning);
   const budget = typeof selection === "number" ? selection : undefined;
   const effort =
@@ -39,6 +42,18 @@ export function modelReasoningOptions(
   switch (config.provider) {
     case "custom":
       return effort ? { providerOptions: { custom: { reasoningEffort: effort } } } : {};
+    case "waffy":
+      // WAFFY_MODELS sets the effort for each stage. The catalog only reports support.
+      return {
+        providerOptions: {
+          openai: {
+            store: false,
+            forceReasoning: true,
+            reasoningEffort: config.reasoning,
+            reasoningSummary: config.reasoning === "none" ? undefined : "auto",
+          },
+        },
+      };
     case "openai":
       return {
         providerOptions: {

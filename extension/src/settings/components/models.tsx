@@ -7,7 +7,9 @@ import {
   supportsModelStage,
 } from "@/lib/llm/model";
 import { getCatalogModels, getModelCapabilities, type CatalogState } from "@/lib/llm/model-catalog";
+import type { ModelCatalogState } from "@/lib/llm/use-model-catalog";
 import { getReasoningSelection } from "@/lib/llm/model-reasoning";
+import { WAFFY_MODELS } from "@/lib/llm/waffy";
 import { isCustomApiReady, MODEL_LIMIT_FIELDS } from "@/lib/llm/custom-api";
 import { getFeatureFlags, isStageEnabled } from "@/lib/features";
 import { getBrowserAIModelLabel, type BrowserAIInfo } from "@/lib/llm/browser-ai";
@@ -17,6 +19,7 @@ import {
   hasApiKey,
   isCloudProvider,
   PROVIDERS,
+  WAFFY_PROVIDER,
 } from "@/lib/llm/providers";
 import BrowserAISection from "./browser-ai";
 import type {
@@ -30,10 +33,11 @@ import type {
 import { alertInfo, fieldLabel, monoInput, selectInput } from "../styles";
 
 interface ModelsSectionProps {
+  signedIn: boolean;
   settings: Settings;
   setSettings: React.Dispatch<React.SetStateAction<Settings>>;
   apiKeys: ApiKeys;
-  catalogState: CatalogState;
+  catalogState: ModelCatalogState;
   browserAI?: BrowserAIInfo;
   setBrowserAI: (info: BrowserAIInfo) => void;
 }
@@ -50,7 +54,7 @@ interface StageGroup {
   stages: StageConfig[];
 }
 
-const MODEL_PROVIDERS = [BROWSER_AI_PROVIDER, ...PROVIDERS, CUSTOM_PROVIDER];
+const MODEL_PROVIDERS = [WAFFY_PROVIDER, BROWSER_AI_PROVIDER, ...PROVIDERS, CUSTOM_PROVIDER];
 
 const STAGE_GROUPS: StageGroup[] = [
   {
@@ -226,17 +230,32 @@ function ModelDetails({ model, units }: { model: ModelCapabilities; units: strin
   );
 }
 
+function CatalogNotice({ name, status }: { name: string; status: CatalogState["status"] }) {
+  if (status === "ready") return null;
+  return (
+    <p className="mb-4 text-xs text-text-muted" role="status">
+      {status === "loading"
+        ? `Loading the ${name} model catalog…`
+        : status === "cached"
+          ? `Using the saved ${name} model catalog.`
+          : `The ${name} model catalog is unavailable. Try again later.`}
+    </p>
+  );
+}
+
 const ModelsSection: React.FC<ModelsSectionProps> = ({
+  signedIn,
   settings,
   setSettings,
   apiKeys,
-  catalogState: { catalog, status: catalogStatus },
+  catalogState: { catalog, modelsDevStatus, waffyStatus },
   browserAI,
   setBrowserAI,
 }) => {
   const [expandedStages, setExpandedStages] = useState<Partial<Record<StageId, boolean>>>({});
   const browserAIStatus = browserAI?.status;
   const configuredProviders = MODEL_PROVIDERS.filter(({ id }) => {
+    if (id === "waffy") return signedIn;
     if (id === "browser-ai") {
       return browserAIStatus === "available";
     }
@@ -245,14 +264,14 @@ const ModelsSection: React.FC<ModelsSectionProps> = ({
     }
     return hasApiKey(apiKeys, id);
   });
-  const hasCloudProvider = configuredProviders.some(({ id }) => isCloudProvider(id));
   const hasProviders = configuredProviders.length > 0;
   const providerPlaceholder = hasProviders ? "Select a provider" : "No providers configured";
   const customModel = settings.customApi.model;
   const sources = { catalog, customModel, browserModel: browserAI?.capabilities };
 
   const providerOptions = (stage: StageId) =>
-    configuredProviders.map(({ id, label }) => {
+    configuredProviders.map((provider) => {
+      const { id, label } = provider;
       if (isCloudProvider(id)) {
         const models = getCatalogModels(catalog, id);
         const modelId = models.find((model) => supportsModelStage(stage, model))?.id;
@@ -260,9 +279,11 @@ const ModelsSection: React.FC<ModelsSectionProps> = ({
         return { id, label, modelId, missing: models.length && !modelId ? required : undefined };
       }
 
-      const modelId = id === "custom" ? customModel.id.trim() : "default";
-      const model = getModelCapabilities({ provider: id, model: modelId }, sources);
-      const missing = missingModelSupport(stage, model);
+      const modelId =
+        id === "waffy" ? provider.model : id === "custom" ? customModel.id.trim() : "default";
+      const config = id === "waffy" ? WAFFY_MODELS[stage] : { provider: id, model: modelId };
+      const model = getModelCapabilities(config, sources);
+      const missing = id === "waffy" && !model ? undefined : missingModelSupport(stage, model);
       return { id, label, modelId: missing ? undefined : modelId, missing };
     });
 
@@ -281,17 +302,19 @@ const ModelsSection: React.FC<ModelsSectionProps> = ({
 
   const renderStageCard = ({ id, description, recommendation }: StageConfig) => {
     const config = getStageConfig(settings.models, id);
+    const isWaffy = config.provider === "waffy";
     const isExpanded = expandedStages[id] ?? false;
     const providers = isExpanded ? providerOptions(id) : [];
     const provider = configuredProviders.find(({ id }) => id === config.provider);
     const cloudProvider = provider && isCloudProvider(provider.id);
-    const ready = isExpanded && provider && (!cloudProvider || catalogStatus !== "loading");
+    const ready = isExpanded && provider && (!cloudProvider || modelsDevStatus !== "loading");
     const models = ready && cloudProvider ? getCatalogModels(catalog, provider.id) : [];
     const model = ready ? getModelCapabilities(config, sources) : undefined;
-    const missing = ready && missingModelSupport(id, model);
+    const missing = ready && (!isWaffy || model) && missingModelSupport(id, model);
     const errorId = missing ? `${id}-model-error` : undefined;
     const modelId = config.model.trim();
     let modelPreview = modelId;
+    if (isWaffy) modelPreview = WAFFY_PROVIDER.model;
     if (provider?.id === "browser-ai") modelPreview = getBrowserAIModelLabel();
     if (provider?.id === "custom") modelPreview = customModel.id.trim();
 
@@ -312,7 +335,11 @@ const ModelsSection: React.FC<ModelsSectionProps> = ({
           </div>
           <div className="flex w-full items-center gap-2 sm:w-auto sm:shrink-0">
             <span className="min-w-0 flex-1 truncate font-mono text-xs text-text-muted sm:max-w-55 sm:flex-none">
-              {provider ? `${provider.shortLabel} / ${modelPreview || "—"}` : providerPlaceholder}
+              {provider
+                ? `${provider.shortLabel} / ${modelPreview || "—"}`
+                : isWaffy
+                  ? "Waffy / Sign in required"
+                  : providerPlaceholder}
             </span>
             <ChevronDown
               size={16}
@@ -323,7 +350,7 @@ const ModelsSection: React.FC<ModelsSectionProps> = ({
 
         {isExpanded && (
           <div className="flex animate-fade-in flex-col gap-4 border-t border-white/10 px-4 py-4 sm:px-5 sm:pb-5">
-            {recommendation && (
+            {!isWaffy && recommendation && (
               <div className={alertInfo}>
                 <Info size={15} />
                 <span>{recommendation}</span>
@@ -352,7 +379,7 @@ const ModelsSection: React.FC<ModelsSectionProps> = ({
                   >
                     {!provider && (
                       <option value="" disabled>
-                        {providerPlaceholder}
+                        {isWaffy ? "Waffy (sign in required)" : providerPlaceholder}
                       </option>
                     )}
                     {providers.map(({ id, label, modelId, missing }) => (
@@ -407,7 +434,7 @@ const ModelsSection: React.FC<ModelsSectionProps> = ({
                 </div>
               )}
 
-              {provider && !cloudProvider && (
+              {(provider || isWaffy) && !cloudProvider && (
                 <div className="flex min-w-0 flex-col gap-2">
                   <span className={fieldLabel}>Model</span>
                   <p className={monoInput}>{modelPreview}</p>
@@ -420,13 +447,20 @@ const ModelsSection: React.FC<ModelsSectionProps> = ({
                 Choose a model with {missing} support for this stage.
               </p>
             )}
-            <ReasoningField
-              key={`${config.provider}/${modelPreview}`}
-              stage={id}
-              model={model}
-              selection={config.reasoning}
-              onChange={(reasoning) => updateStage(id, { reasoning })}
-            />
+            {isWaffy ? (
+              <div className="flex flex-col gap-2">
+                <span className={fieldLabel}>Reasoning</span>
+                <p className={monoInput}>Automatic</p>
+              </div>
+            ) : (
+              <ReasoningField
+                key={`${config.provider}/${modelPreview}`}
+                stage={id}
+                model={model}
+                selection={config.reasoning}
+                onChange={(reasoning) => updateStage(id, { reasoning })}
+              />
+            )}
             {model && (
               <ModelDetails
                 model={model}
@@ -448,19 +482,17 @@ const ModelsSection: React.FC<ModelsSectionProps> = ({
   return (
     <>
       <BrowserAISection status={browserAIStatus} setBrowserAI={setBrowserAI} />
-      {hasCloudProvider && catalogStatus !== "ready" && (
-        <p className="mb-4 text-xs text-text-muted" role="status">
-          {catalogStatus === "loading"
-            ? "Loading the model catalog…"
-            : catalogStatus === "cached"
-              ? "Using the saved model catalog."
-              : "The model catalog is unavailable. Try again later."}
-        </p>
-      )}
+      <CatalogNotice name="models.dev" status={modelsDevStatus} />
+      <CatalogNotice name="Waffy" status={waffyStatus} />
       {!hasProviders && browserAIStatus && (
         <p className={`${alertInfo} mb-6`}>
           <Info size={15} />
-          <span>Add an API key or configure a Custom API to choose a model.</span>
+          <span>
+            <a className="underline" href="#account">
+              Sign in to Waffy
+            </a>
+            , add an API key or configure a Custom API to choose a model.
+          </span>
         </p>
       )}
       {visibleGroups.map((group) => (

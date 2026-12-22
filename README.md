@@ -7,7 +7,7 @@
 
 **Waffy** is a free, open-source AI browser assistant for Chrome and compatible Chromium browsers. Use it to summarize web pages, research across tabs, draft and rewrite text directly on a page, and automate repetitive browser tasks. Waffy can remember preferences across chats, follow reusable Agent Skills, and use tools from Model Context Protocol (MCP) servers.
 
-Choose from built-in browser AI, a local model server such as Ollama or LM Studio, or a cloud provider using your own API key. Setup requires no Waffy account.
+Choose **Sign in to Waffy** to continue with Google or Microsoft, or **Configure Manually** to use built-in browser AI, a local model server such as Ollama or LM Studio, or a cloud provider with your own API key. Manual setup works without an account.
 
 [Install Waffy from the Chrome Web Store](https://chromewebstore.google.com/detail/waffy-ai-copilot-for-web/badjijohkpnecfhjkondhcgacchekldm) or [build it from source](#build-from-source).
 
@@ -94,6 +94,7 @@ Choose a provider and a model for each stage in **Settings → Models**.
 
 | Provider            | Use it for                                                     |
 | ------------------- | -------------------------------------------------------------- |
+| Waffy               | Automatic model selection with a signed-in Waffy account       |
 | OpenAI              | GPT models                                                     |
 | Anthropic           | Claude models                                                  |
 | Google AI Studio    | Gemini models                                                  |
@@ -132,6 +133,18 @@ The first build downloads the pinned Debian image, verifies its SHA-256 hash, an
 
 The first build also downloads the pinned `all-MiniLM-L6-v2` files, verifies their SHA-256 hashes, and caches them in `extension/.cache/memory-model/`. Both outputs include the model and tokenizer for offline memory embeddings.
 
+### Configure Waffy sign-in for your build
+
+Copy `extension/.env.example` to `extension/.env`. Set `WAFFY_AUTH_URL` to `https://auth.waffy.io` or your local auth origin and `WAFFY_INFERENCE_URL` to your inference origin. Use HTTPS except for local development. Rebuild after changing them. Release builds use the same two GitHub repository variables. Keep OAuth credentials in `waffy-auth`.
+
+Add the exact URL returned by `chrome.identity.getRedirectURL("auth")` to `REDIRECT_URLS` in `waffy-auth`. For the store build this is `https://badjijohkpnecfhjkondhcgacchekldm.chromiumapp.org/auth`. For unpacked builds use the ID shown in `chrome://extensions`. Allow the matching `chrome-extension://<id>` origin in the inference Worker. Google and Microsoft redirect to the hosted Better Auth callbacks.
+
+Initialize shared D1 using the migrations in `waffy-auth`. Configure the six model aliases in Cloudflare AI Gateway and keep its credentials in `waffy-inference-api`.
+
+The extension stores the signed-in session under `waffyAccount` in trusted Chrome local storage. Waffy model capabilities and token limits come from the authenticated `GET /v1/catalog` endpoint on `WAFFY_INFERENCE_URL`. These are cached in `waffyCatalog`, separately from `modelsDevCatalog`. Both catalogs refresh after 24 hours and keep their last successful results if a refresh fails.
+
+Waffy uses the AI SDK Responses adapter with `POST /v1/responses`. Set each stage’s alias and reasoning effort in [WAFFY_MODELS](extension/src/lib/llm/waffy.ts). The Worker validates each request and forwards it to Cloudflare AI Gateway. The gateway and selected provider receive conversation history, attachments and tool results. Screenshot tools send text and images together in the original function call’s output. Waffy disables response storage and uses the AI SDK’s default retry policy.
+
 ### Load the unpacked extension
 
 1. Open `chrome://extensions`, `edge://extensions`, or `brave://extensions`.
@@ -142,8 +155,10 @@ The first build also downloads the pinned `all-MiniLM-L6-v2` files, verifies the
 ### Configure
 
 1. Open **Extension settings** from the side panel, or right-click the toolbar icon and choose **Options**.
-2. Add an API key, use Browser built-in AI, or connect a custom endpoint.
+2. Use **Account** to sign in, view usage percentages or sign out of this installation. You can also add an API key, use Browser built-in AI, or connect a custom endpoint.
 3. Choose models under **Models** and manage features in **General**, **Memory**, **Skills**, **MCP Servers**, and **Computer**.
+
+Signing in during setup selects Waffy for all six stages and takes you straight to Computer. Signing in from Account keeps your current choices. Select **Use Waffy for all models** and **Save Changes** to switch every stage. Waffy displays **Auto** for the model and **Automatic** for reasoning.
 
 ## Project structure
 
@@ -176,7 +191,9 @@ build/                     Production output (load this unpacked)
 
 Waffy stores API keys, settings, and MCP credentials in extension storage. Chat history, imported Skills, and saved memory are stored in IndexedDB. Waffy computes memory embeddings on your device with the bundled `all-MiniLM-L6-v2` model.
 
-Built-in Browser AI runs on your device. If you choose a cloud model, requests go directly from your browser to the provider with the context needed for the task, which can include page content, screenshots, selected text, skill instructions, or recalled facts. Web search sends queries to DuckDuckGo. Connected MCP servers receive the arguments for their tool calls, and tool results can be sent to your chosen model.
+When you sign in, Google or Microsoft shares your account identifier, name, email and available profile information with Waffy’s authentication service. The extension exchanges a one-time code for a Waffy session and stores the session and profile in local storage restricted to trusted extension contexts. Only the Waffy services receive the Waffy session token. Sign out while online to revoke this session and remove the local login. If sign-out fails, **Disconnect locally** removes the local login while the server session remains valid until it expires. Your chats, model selections and provider keys stay on this device.
+
+Built-in Browser AI runs on your device. With Waffy selected, the extension sends requests through Waffy’s inference service and Cloudflare AI Gateway to the selected model provider. With your own API key, requests go directly to the provider. The context can include page content, screenshots, selected text, skill instructions or recalled facts. Web search sends queries to DuckDuckGo. Connected MCP servers receive the arguments for their tool calls, and tool results can be sent to your chosen model.
 
 Waffy enables anonymous usage analytics by default. Turn it off during setup or in **Settings → General**. Automation uses Chrome’s debugger permission while a task is running.
 
@@ -190,7 +207,7 @@ Waffy runs in Chrome and compatible Chromium browsers such as Edge and Brave. In
 
 ### Can I use Waffy without an API key?
 
-Yes. Use **Browser AI** on a supported device or connect a local OpenAI-compatible endpoint that accepts requests without a key. If you choose a cloud model, add the provider’s API key.
+Yes. Sign in to **Waffy**, use **Browser AI** on a supported device or connect a local OpenAI-compatible endpoint that accepts requests without a key.
 
 ### Can I use Skills and MCP tools together?
 

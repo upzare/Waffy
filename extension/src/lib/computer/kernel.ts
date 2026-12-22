@@ -123,7 +123,6 @@ export async function bootComputer({
       camera,
       usb: devices.usbPorts,
       serial: devices.serialPorts,
-      bluetooth: devices.bluetooth,
       onOutput,
       onDiskError,
       onTailscale: onTailnet,

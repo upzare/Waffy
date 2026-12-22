@@ -181,7 +181,7 @@ export interface Settings {
 export type FeatureFlags = Pick<Settings, "featureSearch" | "featureAutomation" | "featureMemory">;
 
 export type ProviderId =
-  "openai" | "anthropic" | "google" | "xai" | "groq" | "openrouter" | "browser-ai" | "custom";
+  "openai" | "anthropic" | "google" | "xai" | "groq" | "openrouter" | "browser-ai" | "custom" | "waffy";
 
 export type StageId = "chat" | "computer" | "t1" | "t2" | "t3" | "step";
 

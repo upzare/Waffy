@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
-import { loadModelCatalog, type CatalogState } from "./model-catalog";
+import { loadModelsDevCatalog, loadWaffyCatalog, type CatalogState } from "./model-catalog";
 
-export function useModelCatalog(enabled = true): CatalogState {
+export function useModelCatalog(enabled: boolean, load = loadModelsDevCatalog): CatalogState {
   const [state, setState] = useState<CatalogState>({ catalog: {}, status: "loading" });
   useEffect(() => {
     if (!enabled) return;
     let active = true;
     const update = () => {
-      void loadModelCatalog().then(
+      void load().then(
         (result) => {
           if (active) setState(result);
         },
@@ -22,6 +22,18 @@ export function useModelCatalog(enabled = true): CatalogState {
       active = false;
       window.removeEventListener("focus", update);
     };
-  }, [enabled]);
-  return state;
+  }, [enabled, load]);
+  return enabled ? state : { catalog: {}, status: "ready" };
 }
+
+export function useModelCatalogs(enabled: { modelsDev: boolean; waffy: boolean }) {
+  const modelsDev = useModelCatalog(enabled.modelsDev);
+  const waffy = useModelCatalog(enabled.waffy, loadWaffyCatalog);
+  return {
+    catalog: { ...modelsDev.catalog, ...waffy.catalog },
+    modelsDevStatus: modelsDev.status,
+    waffyStatus: waffy.status,
+  };
+}
+
+export type ModelCatalogState = ReturnType<typeof useModelCatalogs>;

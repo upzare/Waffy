@@ -11,6 +11,7 @@ import {
   Server,
   Settings as SettingsIcon,
   Sparkles,
+  UserRound,
 } from "lucide-react";
 import "@fontsource/space-grotesk/latin-400.css";
 import "@fontsource/space-grotesk/latin-500.css";
@@ -22,13 +23,14 @@ import "@/stylesheets/globals.css";
 import "./settings.css";
 
 import GeneralSection from "./components/general";
-import MemorySection from "./components/memory";
+import AccountSection from "./components/account";
+import ModelsSection from "./components/models";
 import ApiKeysSection from "./components/api-keys";
 import CustomApiSection from "./components/custom-api";
+import MemorySection from "./components/memory";
+import ComputerSection from "./components/computer";
 import McpServersSection from "./components/mcp-servers";
 import SkillsSection from "./components/skills";
-import ModelsSection from "./components/models";
-import ComputerSection from "./components/computer";
 import SupportSection from "./components/support";
 import AboutSection from "./components/about";
 import { panelSubtitle, primaryButton, secondaryButton, thinScroll } from "./styles";
@@ -44,6 +46,36 @@ const SECTIONS = [
     label: "General",
     description: "Manage your core extension preferences.",
     icon: SettingsIcon,
+  },
+  {
+    id: "account",
+    label: "Account",
+    description: "Manage your Waffy account, plan, and usage.",
+    icon: UserRound,
+  },
+  {
+    id: "models",
+    label: "Models",
+    description: "Configure cloud and local browser models for each stage.",
+    icon: Cpu,
+  },
+  {
+    id: "api-keys",
+    label: "API Keys",
+    description: "Connect your OpenAI, Anthropic, Google, OpenRouter, xAI, or Groq API keys.",
+    icon: Key,
+  },
+  {
+    id: "custom-api",
+    label: "Custom API",
+    description: "Connect an OpenAI-compatible endpoint with a URL, API key, and model.",
+    icon: Server,
+  },
+  {
+    id: "memory",
+    label: "Memory",
+    description: "Turn personalized memory on or off, and review what has been saved.",
+    icon: Brain,
   },
   {
     id: "computer",
@@ -62,30 +94,6 @@ const SECTIONS = [
     label: "Skills",
     description: "Import and manage reusable instructions for Waffy.",
     icon: Sparkles,
-  },
-  {
-    id: "memory",
-    label: "Memory",
-    description: "Turn personalized memory on or off, and review what has been saved.",
-    icon: Brain,
-  },
-  {
-    id: "api-keys",
-    label: "API Keys",
-    description: "Connect your OpenAI, Anthropic, Google, OpenRouter, xAI, or Groq API keys.",
-    icon: Key,
-  },
-  {
-    id: "models",
-    label: "Models",
-    description: "Configure cloud and local browser models for each stage.",
-    icon: Cpu,
-  },
-  {
-    id: "custom-api",
-    label: "Custom API",
-    description: "Connect an OpenAI-compatible endpoint with a URL, API key, and model.",
-    icon: Server,
   },
   {
     id: "support",
@@ -137,16 +145,18 @@ const SettingsSidebar: React.FC<SettingsSidebarProps> = ({ activeSection, onSele
           <button
             key={section.id}
             type="button"
-            className={`flex flex-1 flex-col items-center justify-center gap-1.5 rounded-xl border px-1 py-2 text-center transition-colors duration-150 md:w-full md:flex-none md:flex-row md:justify-start md:gap-2.5 md:px-3 md:py-2.5 md:text-left ${isActive
-              ? "border-[#00ff00] bg-[#00ff00]/15 text-white"
-              : "border-transparent text-white/55 hover:bg-white/6 hover:text-white"
-              }`}
+            className={`flex flex-1 flex-col items-center justify-center gap-1.5 rounded-xl border px-1 py-2 text-center transition-colors duration-150 md:w-full md:flex-none md:flex-row md:justify-start md:gap-2.5 md:px-3 md:py-2.5 md:text-left ${
+              isActive
+                ? "border-[#00ff00] bg-[#00ff00]/15 text-white"
+                : "border-transparent text-white/55 hover:bg-white/6 hover:text-white"
+            }`}
             onClick={() => onSelect(section.id)}
             aria-current={isActive ? "page" : undefined}
           >
             <span
-              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${isActive ? "text-[#00ff00]" : "bg-white/6 text-white/55"
-                }`}
+              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${
+                isActive ? "text-[#00ff00]" : "bg-white/6 text-white/55"
+              }`}
             >
               <Icon size={17} />
             </span>
@@ -162,19 +172,20 @@ const SettingsSidebar: React.FC<SettingsSidebarProps> = ({ activeSection, onSele
 
 const Settings = () => {
   const [activeSection, setActiveSection] = useState<SectionId>(getHashSection);
-  const [computerVisited, setComputerVisited] = useState(() => activeSection === "computer");
   const activeSectionMeta = SECTIONS.find((section) => section.id === activeSection) ?? SECTIONS[0];
   const { errors } = useErrorReporting();
   const form = useSettingsDraft();
   const { draft, hasChanges, saving, setSettings, setApiKeys } = form;
   const showApplyBar = hasChanges || saving;
-  const { notices, computer, catalogState, browserAI, setBrowserAI } = useAppNotices(
+  const { notices, account, computer, catalogState, browserAI, setBrowserAI } = useAppNotices(
     draft,
     { record: form.computerRecord, error: form.computerError },
     {
       models: { label: "Configure models", href: "#models" },
       computer:
-        activeSection === "computer" ? undefined : { label: "Computer settings", href: "#computer" },
+        activeSection === "computer"
+          ? undefined
+          : { label: "Computer settings", href: "#computer" },
     }
   );
 
@@ -187,10 +198,6 @@ const Settings = () => {
     window.addEventListener("hashchange", selectHash);
     return () => window.removeEventListener("hashchange", selectHash);
   }, []);
-
-  useEffect(() => {
-    if (activeSection === "computer") setComputerVisited(true);
-  }, [activeSection]);
 
   useEffect(() => {
     if (!hasChanges) return;
@@ -209,19 +216,17 @@ const Settings = () => {
   };
 
   const renderSection = () => {
-    if (activeSection === "support") return <SupportSection />;
-    if (activeSection === "about") return <AboutSection />;
-    if (activeSection === "computer") return null;
     if (!draft) {
+      if (form.loadError) return null;
       return (
-        !form.loadError && (
-          <p role="status" className={panelSubtitle}>
-            Loading settings…
-          </p>
-        )
+        <p role="status" className={panelSubtitle}>
+          Loading settings…
+        </p>
       );
     }
+
     const { settings, apiKeys } = draft;
+
     switch (activeSection) {
       case "general":
         return (
@@ -229,6 +234,39 @@ const Settings = () => {
             settings={settings}
             setSettings={setSettings}
             onResetDefaults={form.resetDefaults}
+          />
+        );
+      case "account":
+        return (
+          <AccountSection
+            key={account?.loginId}
+            profile={account}
+            settings={settings}
+            setSettings={setSettings}
+            saving={saving}
+          />
+        );
+      case "models":
+        return (
+          <ModelsSection
+            signedIn={!!account}
+            settings={settings}
+            setSettings={setSettings}
+            apiKeys={apiKeys}
+            catalogState={catalogState}
+            browserAI={browserAI}
+            setBrowserAI={setBrowserAI}
+          />
+        );
+      case "api-keys":
+        return <ApiKeysSection apiKeys={apiKeys} setApiKeys={setApiKeys} />;
+      case "custom-api":
+        return (
+          <CustomApiSection
+            settings={settings}
+            setSettings={setSettings}
+            apiKeys={apiKeys}
+            setApiKeys={setApiKeys}
           />
         );
       case "memory":
@@ -239,6 +277,22 @@ const Settings = () => {
             memoryEnabled={form.savedMemoryEnabled}
           />
         );
+      case "computer":
+        return (
+          <ComputerSection
+            settings={form.computerSettings}
+            savedSettings={form.computerRecord?.settings}
+            loadError={form.computerError || form.loadError}
+            change={form.changeComputer}
+            saving={saving}
+            connection={computer.connection}
+            state={computer.state}
+          />
+        );
+      case "mcp-servers":
+        return (
+          <McpServersSection servers={form.servers} saving={saving} onStage={form.stageServer} />
+        );
       case "skills":
         return (
           <SkillsSection
@@ -248,32 +302,10 @@ const Settings = () => {
             onStage={form.stageSkill}
           />
         );
-      case "mcp-servers":
-        return (
-          <McpServersSection servers={form.servers} saving={saving} onStage={form.stageServer} />
-        );
-      case "api-keys":
-        return <ApiKeysSection apiKeys={apiKeys} setApiKeys={setApiKeys} />;
-      case "models":
-        return (
-          <ModelsSection
-            settings={settings}
-            setSettings={setSettings}
-            apiKeys={apiKeys}
-            catalogState={catalogState}
-            browserAI={browserAI}
-            setBrowserAI={setBrowserAI}
-          />
-        );
-      case "custom-api":
-        return (
-          <CustomApiSection
-            settings={settings}
-            setSettings={setSettings}
-            apiKeys={apiKeys}
-            setApiKeys={setApiKeys}
-          />
-        );
+      case "support":
+        return <SupportSection />;
+      case "about":
+        return <AboutSection />;
     }
   };
 
@@ -304,19 +336,6 @@ const Settings = () => {
               className="mb-4"
             />
             {renderSection()}
-            {(computerVisited || activeSection === "computer") && (
-              <div hidden={activeSection !== "computer"}>
-                <ComputerSection
-                  settings={form.computerSettings}
-                  savedSettings={form.computerRecord?.settings}
-                  loadError={form.computerError || form.loadError}
-                  change={form.changeComputer}
-                  saving={saving}
-                  connection={computer.connection}
-                  state={computer.state}
-                />
-              </div>
-            )}
           </div>
         </main>
 

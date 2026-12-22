@@ -1,4 +1,4 @@
-import type { TailscaleControlState, UsbDeviceKey } from "unkernel/web";
+import type { TailscaleControlState, UsbDeviceKey, WebSerialPort } from "unkernel/web";
 import { withSettingsLock } from "@/lib/settings-lock";
 import { equalJson } from "@/lib/utils";
 
@@ -49,16 +49,10 @@ export interface ComputerSettings {
     serialPorts: number;
     reconnectUsb: boolean;
     reconnectSerial: boolean;
-    bluetooth: boolean;
-    services: string;
   };
 }
 
-export type SerialKey = {
-  usbVendorId?: number;
-  usbProductId?: number;
-  bluetoothServiceClassId?: number | string;
-};
+export type SerialKey = ReturnType<WebSerialPort["getInfo"]>;
 
 export type DeviceBinding =
   | { kind: "usb"; slot: number; key: UsbDeviceKey }
@@ -76,7 +70,7 @@ const defaultComputerSettings: ComputerSettings = {
   boot: { mode: "normal", openConsole: false },
   storage: { persistent: true, capacityGiB: 4 },
   network: {
-    mode: "offline",
+    mode: "freewisp",
     relays: "",
     alsoUseTailscale: false,
     hostname: "waffy",
@@ -93,8 +87,6 @@ const defaultComputerSettings: ComputerSettings = {
     serialPorts: 0,
     reconnectUsb: false,
     reconnectSerial: false,
-    bluetooth: false,
-    services: "",
   },
 };
 
@@ -265,17 +257,8 @@ export function validateComputer(settings: ComputerSettings, limits: ComputerLim
   if (!whole(settings.devices.serialPorts, 0, 4) || !whole(settings.devices.usbPorts, 0, 8)) {
     throw new Error("Choose up to four serial ports and eight USB ports.");
   }
-  const services = words(settings.devices.services);
-  if (
-    services.some(
-      (id) => !/^(?:[\da-f]{4}|[\da-f]{8}|[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})$/i.test(id)
-    )
-  ) {
-    throw new Error("Enter Bluetooth service UUIDs separated by commas.");
-  }
   return {
     ...settings,
-    devices: { ...settings.devices, services: services.join(", ") },
     network: {
       ...n,
       relays: relays.join(", "),

@@ -23,7 +23,6 @@ import {
   panelSubtitle,
   panelTitle,
   secondaryButton,
-  textInput,
 } from "../styles";
 import {
   AdvancedComputerSettings,
@@ -403,28 +402,7 @@ export default function ComputerSection({
               change={(reconnectSerial) => change("devices", { reconnectSerial })}
             />
           </div>
-          <ComputerToggle
-            label="Bluetooth LE"
-            hint="Keep this settings section open while the guest uses a paired device."
-            checked={devices.bluetooth}
-            change={(bluetooth) => change("devices", { bluetooth })}
-          />
-          {devices.bluetooth && (
-            <ComputerField label="Additional Bluetooth service UUIDs">
-              <input
-                className={textInput}
-                value={devices.services}
-                onChange={(event) => change("devices", { services: event.target.value })}
-              />
-            </ComputerField>
-          )}
-          <DeviceControls
-            connection={connection}
-            state={state}
-            settings={savedSettings ?? settings}
-            run={run}
-            busy={busy}
-          />
+          <DeviceControls connection={connection} state={state} run={run} busy={busy} />
         </ComputerCard>
         <ComputerCard title="Diagnostics">
           <div className="flex flex-wrap gap-2">

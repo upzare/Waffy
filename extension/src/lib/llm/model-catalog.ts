@@ -7,16 +7,19 @@ import {
   type ProviderId,
   type ReasoningEffort,
 } from "@/types";
-import { isCloudProvider, PROVIDERS, type CloudProviderId } from "./providers";
+import { fetchWaffyCatalog } from "../auth";
+import { isValidTokenLimit } from "./custom-api";
+import { isCloudProvider, PROVIDERS, WAFFY_PROVIDER, type CloudProviderId } from "./providers";
+import { WAFFY_MODELS } from "./waffy";
 
 const CATALOG_URL = "https://models.dev/api.json";
-const CACHE_KEY = "modelsDevCatalog";
 const REFRESH_INTERVAL = 24 * 60 * 60 * 1000;
 const RETRY_INTERVAL = 60 * 1000;
 
-export type ModelCatalog = Partial<Record<CloudProviderId, CatalogModel[]>>;
+type CatalogProvider = CloudProviderId | "waffy";
+export type ModelCatalog = Partial<Record<CatalogProvider, CatalogModel[]>>;
 
-export interface ModelCapabilitySources {
+interface ModelCapabilitySources {
   catalog?: ModelCatalog;
   customModel?: CatalogModel;
   browserModel?: ModelCapabilities;
@@ -63,12 +66,15 @@ const EFFORTS: readonly ReasoningEffort[] = [
   "default",
 ];
 
-export function parseModelCatalog(data: unknown): ModelCatalog {
+function parseModelCatalog(
+  data: unknown,
+  sources: readonly { id: CatalogProvider }[] = PROVIDERS
+): ModelCatalog {
   const providers = data as Partial<
-    Record<CloudProviderId, { models?: Record<string, CatalogEntry> }>
+    Record<CatalogProvider, { models?: Record<string, CatalogEntry> }>
   >;
   const catalog: ModelCatalog = {};
-  for (const { id: provider } of PROVIDERS) {
+  for (const { id: provider } of sources) {
     const entries = Object.entries(providers?.[provider]?.models ?? {});
     const models = entries.flatMap(([id, entry]) => {
       if (entry?.type && entry.type !== "chat") return [];
@@ -128,56 +134,82 @@ export function parseModelCatalog(data: unknown): ModelCatalog {
   return catalog;
 }
 
-let current: CatalogSnapshot | undefined;
-let loading: Promise<CatalogState> | undefined;
+function createCatalogLoader(key: string, download: () => Promise<ModelCatalog>) {
+  let current: CatalogSnapshot | undefined;
+  let loading: Promise<CatalogState> | undefined;
 
-async function refreshCatalog(): Promise<CatalogSnapshot> {
-  const storage = chrome.storage.local;
-  const saved = await storage.get(CACHE_KEY).catch(() => undefined);
-  const stored = saved?.[CACHE_KEY] as CatalogCache | undefined;
-  const cached =
-    current?.fetchedAt !== undefined && current.fetchedAt >= (stored?.fetchedAt ?? 0)
-      ? { catalog: current.catalog, fetchedAt: current.fetchedAt }
-      : stored;
-  if (cached && Date.now() < cached.fetchedAt + REFRESH_INTERVAL) {
-    return { ...cached, status: "ready", refreshAt: cached.fetchedAt + REFRESH_INTERVAL };
+  async function refreshCatalog(): Promise<CatalogSnapshot> {
+    const storage = chrome.storage.local;
+    const saved = await storage.get(key).catch(() => undefined);
+    const stored = saved?.[key] as CatalogCache | undefined;
+    const cached =
+      current?.fetchedAt !== undefined && current.fetchedAt >= (stored?.fetchedAt ?? 0)
+        ? { catalog: current.catalog, fetchedAt: current.fetchedAt }
+        : stored;
+    if (cached && Date.now() < cached.fetchedAt + REFRESH_INTERVAL) {
+      return { ...cached, status: "ready", refreshAt: cached.fetchedAt + REFRESH_INTERVAL };
+    }
+
+    try {
+      const catalog = await download();
+      if (!Object.keys(catalog).length) throw new Error("The model catalog is empty.");
+      const fetchedAt = Date.now();
+      await storage.set({ [key]: { catalog, fetchedAt } }).catch(() => undefined);
+      return { catalog, fetchedAt, status: "ready", refreshAt: fetchedAt + REFRESH_INTERVAL };
+    } catch {
+      return {
+        catalog: cached?.catalog ?? {},
+        fetchedAt: cached?.fetchedAt,
+        status: cached ? "cached" : "unavailable",
+        refreshAt: Date.now() + RETRY_INTERVAL,
+      };
+    }
   }
 
-  try {
-    const response = await fetch(CATALOG_URL, {
-      credentials: "omit",
-      signal: AbortSignal.timeout(8_000),
-    });
-    if (!response.ok) throw new Error(`Model catalog returned ${response.status}.`);
-    const catalog = parseModelCatalog(await response.json());
-    if (!Object.keys(catalog).length) throw new Error("The model catalog is empty.");
-    const fetchedAt = Date.now();
-    await storage.set({ [CACHE_KEY]: { catalog, fetchedAt } }).catch(() => undefined);
-    return { catalog, fetchedAt, status: "ready", refreshAt: fetchedAt + REFRESH_INTERVAL };
-  } catch {
-    return {
-      catalog: cached?.catalog ?? {},
-      fetchedAt: cached?.fetchedAt,
-      status: cached ? "cached" : "unavailable",
-      refreshAt: Date.now() + RETRY_INTERVAL,
-    };
-  }
+  return function load(): Promise<CatalogState> {
+    if (current && Date.now() < current.refreshAt) return Promise.resolve(current);
+    // Share each download across setup, settings and the side panel.
+    loading ??= navigator.locks
+      .request(key, refreshCatalog)
+      .then((state) => (current = state))
+      .finally(() => {
+        loading = undefined;
+      });
+    return loading;
+  };
 }
 
-export function loadModelCatalog(): Promise<CatalogState> {
-  if (current && Date.now() < current.refreshAt) return Promise.resolve(current);
-  // Only one extension page needs to download the public catalog at a time.
-  loading ??= navigator.locks
-    .request(CACHE_KEY, refreshCatalog)
-    .then((state) => (current = state))
-    .finally(() => {
-      loading = undefined;
-    });
-  return loading;
+export const loadModelsDevCatalog = createCatalogLoader("modelsDevCatalog", async () => {
+  const response = await fetch(CATALOG_URL, {
+    credentials: "omit",
+    signal: AbortSignal.timeout(8_000),
+  });
+  if (!response.ok) throw new Error(`Model catalog returned ${response.status}.`);
+  return parseModelCatalog(await response.json());
+});
+
+export const loadWaffyCatalog = createCatalogLoader("waffyCatalog", async () => {
+  const catalog = parseModelCatalog(await fetchWaffyCatalog(), [WAFFY_PROVIDER]);
+  // A partial response must not replace a working catalog for the other stages.
+  for (const { model } of Object.values(WAFFY_MODELS)) {
+    const limit = catalog.waffy?.find(({ id }) => id === model)?.limit;
+    if (!limit || ![limit.context, limit.input, limit.output].every(isValidTokenLimit)) {
+      throw new Error("Incomplete Waffy model catalog.");
+    }
+  }
+  return catalog;
+});
+
+export async function loadModelCatalog(providers: readonly ProviderId[]): Promise<ModelCatalog> {
+  const [cloud, waffy] = await Promise.all([
+    providers.some(isCloudProvider) ? loadModelsDevCatalog() : undefined,
+    providers.includes("waffy") ? loadWaffyCatalog() : undefined,
+  ]);
+  return { ...cloud?.catalog, ...waffy?.catalog };
 }
 
 export function getCatalogModels(catalog: ModelCatalog | undefined, provider: ProviderId) {
-  return isCloudProvider(provider) ? (catalog?.[provider] ?? []) : [];
+  return provider === "browser-ai" || provider === "custom" ? [] : (catalog?.[provider] ?? []);
 }
 
 export function getModelCapabilities(

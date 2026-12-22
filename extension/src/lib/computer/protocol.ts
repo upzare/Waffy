@@ -88,7 +88,7 @@ export type GuestResponse = { status: number; contentType: string; body: Blob; l
 export const maxExportPathLength = 4_096;
 export type GuestFile = { filename: string; blob: Blob };
 export type DeviceSlot = { slot: number; label: string; attached: boolean; error?: string };
-export type DeviceStatus = { usb: DeviceSlot[]; serial: DeviceSlot[]; bluetooth: boolean };
+export type DeviceStatus = { usb: DeviceSlot[]; serial: DeviceSlot[] };
 
 export type ScreenInput =
   | { action: "key"; code: string; down: boolean }
@@ -111,7 +111,6 @@ interface Commands {
   "usb-attach": [{ key: UsbDeviceKey }, number];
   "serial-attach": [{ key: SerialKey }, number];
   "device-detach": [{ kind: "usb" | "serial"; slot: number }, void];
-  "bluetooth-connect": [object, void];
   "console-open": [object, string];
   "console-reclaim": [object, void];
   "display-frame": [{ since?: string }, { revision: string; frame?: DisplayFrame | null }];

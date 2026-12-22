@@ -1,13 +1,13 @@
 import { getFeatureFlags, isStageEnabled } from "@/lib/features";
 import type { Notice, NoticeAction } from "@/components/notices";
-import { DEFAULT_MODELS, getStageConfig, missingModelSupport, MODEL_STAGE_LABELS } from "./model";
+import { getStageConfig, missingModelSupport, MODEL_STAGES, MODEL_STAGE_LABELS } from "./model";
 import { getModelCapabilities, type ModelCatalog } from "./model-catalog";
 import type { BrowserAIInfo } from "./browser-ai";
 import { customApiUrlError } from "./custom-api";
 import type { AppSettings, StageId } from "@/types";
 import { hasApiKey, PROVIDERS } from "./providers";
 
-const modelStages = Object.keys(DEFAULT_MODELS) as StageId[];
+const accountRequired = "Sign in to Waffy or choose another provider";
 const stageList = new Intl.ListFormat("en", { style: "long", type: "conjunction" });
 
 export function modelNotices(
@@ -15,9 +15,19 @@ export function modelNotices(
   browserAI: BrowserAIInfo | undefined,
   {
     action,
-    stages = modelStages,
+    signedIn,
+    stages = MODEL_STAGES,
     catalog,
-  }: { action?: NoticeAction; stages?: readonly StageId[]; catalog?: ModelCatalog } = {}
+    modelsDevLoading,
+    waffyLoading,
+  }: {
+    action?: NoticeAction;
+    signedIn?: boolean;
+    stages?: readonly StageId[];
+    catalog?: ModelCatalog;
+    modelsDevLoading?: boolean;
+    waffyLoading?: boolean;
+  } = {}
 ): Notice[] {
   if (!saved) return [];
   const { models, customApi } = saved.settings;
@@ -30,7 +40,11 @@ export function modelNotices(
     const config = getStageConfig(models, stage);
     const { provider, model } = config;
     const reasons: string[] = [];
-    if (provider === "browser-ai") {
+    if (provider === "waffy") {
+      if (signedIn === false) reasons.push(accountRequired);
+      else if (signedIn === undefined || waffyLoading) continue;
+      else if (!catalog?.waffy) reasons.push("The Waffy model catalog is unavailable");
+    } else if (provider === "browser-ai") {
       if (!browserAI) continue;
       if (browserAI.status !== "available") reasons.push("Browser AI is not ready");
     } else if (provider === "custom") {
@@ -43,7 +57,7 @@ export function modelNotices(
       else if (!hasApiKey(saved.apiKeys, provider))
         reasons.push(`${providerLabel} needs an API key`);
       if (typeof model !== "string" || !model.trim()) reasons.push("A model ID is required");
-      if (!catalog && !reasons.length) continue;
+      if ((!catalog || modelsDevLoading) && !reasons.length) continue;
     }
 
     const missing =
@@ -61,6 +75,9 @@ export function modelNotices(
     id: `models-${reason}`,
     kind,
     message: `${reason} for ${stageList.format(stages.map((stage) => MODEL_STAGE_LABELS[stage]))}.`,
-    action,
+    action:
+      reason === accountRequired && action
+        ? { label: "Account settings", href: "#account" }
+        : action,
   }));
 }

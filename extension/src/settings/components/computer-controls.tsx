@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { WebBluetoothCentral } from "unkernel/web";
 import {
   Dialog,
   DialogClose,
@@ -9,8 +8,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { exposeBluetooth } from "@/lib/computer/bluetooth";
-import { gibibyte, words, type ComputerSettings } from "@/lib/computer/config";
+import { gibibyte } from "@/lib/computer/config";
 import type { ComputerConnection } from "@/lib/computer/connection";
 import type { ComputerState, DeviceStatus, DiskStatus } from "@/lib/computer/protocol";
 import { unkernel } from "@/lib/computer/sdk";
@@ -225,25 +223,21 @@ export function DiskControls({
 export function DeviceControls({
   connection,
   state,
-  settings,
   run,
   busy,
 }: {
   connection?: ComputerConnection;
   state?: ComputerState;
-  settings: ComputerSettings;
   run: Run;
   busy: boolean;
 }) {
   const [sdk, setSdk] = useState<Awaited<ReturnType<typeof unkernel>>>();
   const [ports, setPorts] = useState<DeviceStatus>();
   const { reportErrors } = useErrorReporting();
-  const [bluetooth, setBluetooth] = useState<WebBluetoothCentral>();
-  const [known, setKnown] = useState<{ id: string; name?: string }[]>([]);
-  const paired = useRef<(() => void) | undefined>(undefined);
   const running = state?.phase === "running";
   const bootId = running ? state.bootId : undefined;
-  const hasDevices = Boolean(ports?.usb.length || ports?.serial.length || ports?.bluetooth);
+  const hasDevices = Boolean(ports?.usb.length || ports?.serial.length);
+
   useEffect(() => {
     if (!hasDevices) return;
     let active = true;
@@ -261,33 +255,7 @@ export function DeviceControls({
       active = false;
     };
   }, [hasDevices, reportErrors]);
-  useEffect(() => {
-    if (!sdk || !ports?.bluetooth || !sdk.webBluetooth()) return;
-    const central = new sdk.WebBluetoothCentral({ services: words(settings.devices.services) });
-    setBluetooth(central);
-    const refresh = () => setKnown(central.devices());
-    const add = central.onDevice(refresh);
-    const remove = central.onRemove(refresh);
-    let active = true;
-    void central.init().then(
-      () => {
-        if (!active) return;
-        refresh();
-        reportErrors("computer-bluetooth");
-      },
-      (error) => {
-        if (active) reportErrors("computer-bluetooth", [errorMessage(error)]);
-      }
-    );
-    return () => {
-      active = false;
-      reportErrors("computer-bluetooth");
-      add();
-      remove();
-      setBluetooth(undefined);
-      setKnown([]);
-    };
-  }, [sdk, ports?.bluetooth, settings.devices.services, reportErrors]);
+
   useEffect(() => {
     setPorts(undefined);
     if (!connection || bootId === undefined) return;
@@ -305,7 +273,7 @@ export function DeviceControls({
             error ? [`${label} — ${error}`] : []
           )
         );
-        if (!value.bluetooth && !value.usb.length && !value.serial.length) return;
+        if (!value.usb.length && !value.serial.length) return;
       } catch (error) {
         if (controller.signal.aborted) return;
         reportErrors("computer-device-status", [errorMessage(error)]);
@@ -320,28 +288,6 @@ export function DeviceControls({
       reportErrors("computer-ports");
     };
   }, [connection, bootId, reportErrors]);
-  useEffect(
-    () => () => {
-      paired.current?.();
-      paired.current = undefined;
-    },
-    [connection, bluetooth, bootId]
-  );
-
-  async function openBluetooth() {
-    if (!connection || !bluetooth || paired.current) return;
-    const close = exposeBluetooth(connection.bluetoothChannel(), bluetooth);
-    paired.current = close;
-    try {
-      await connection.request({ type: "bluetooth-connect" });
-    } catch (error) {
-      if (paired.current === close) {
-        paired.current = undefined;
-        close();
-      }
-      throw error;
-    }
-  }
 
   const attachUsb = () =>
     run(async () => {
@@ -372,34 +318,7 @@ export function DeviceControls({
             Attach serial device
           </Action>
         )}
-        {ports.bluetooth && (
-          <Action
-            disabled={busy || !bluetooth}
-            click={() =>
-              run(async () => {
-                await bluetooth!.requestDevice();
-                await openBluetooth();
-              }, "Bluetooth device available to the guest.")
-            }
-          >
-            Pair Bluetooth device
-          </Action>
-        )}
-        {ports.bluetooth && known.length > 0 && (
-          <Action disabled={busy || !bluetooth} click={() => run(openBluetooth)}>
-            Connect paired devices
-          </Action>
-        )}
       </div>
-      {ports.bluetooth &&
-        known.map(({ id, name }) => (
-          <div key={id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
-            <span>{name || "Bluetooth device"}</span>
-            <Action disabled={busy} click={() => run(() => bluetooth!.forget(id))}>
-              Forget
-            </Action>
-          </div>
-        ))}
       {(["usb", "serial"] as const).flatMap((kind) =>
         ports[kind].map((slot) => (
           <div

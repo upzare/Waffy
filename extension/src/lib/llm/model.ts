@@ -21,20 +21,13 @@ import type {
   StageId,
 } from "@/types";
 import { base64ToBytes, stripBase64Prefix } from "@/lib/helper";
+import { waffyInferenceOptions } from "../auth";
 import { createBrowserAIModel, ensureBrowserAIModelReady, loadBrowserAIInfo } from "./browser-ai";
 import { customApiUrlError, parseCustomProviderOptions } from "./custom-api";
 import { canCallTools, getModelCapabilities, loadModelCatalog } from "./model-catalog";
 import { modelReasoningOptions } from "./model-reasoning";
-import { isCloudProvider } from "./providers";
-
-export const DEFAULT_MODELS: Record<StageId, ModelConfig> = {
-  chat: { provider: "browser-ai", model: "default" },
-  computer: { provider: "browser-ai", model: "default" },
-  t1: { provider: "google", model: "gemini-flash-latest" },
-  t2: { provider: "google", model: "gemini-3.6-flash" },
-  t3: { provider: "openai", model: "gpt-5.6-luna" },
-  step: { provider: "browser-ai", model: "default" },
-};
+import { WAFFY_PROVIDER } from "./providers";
+import { WAFFY_MODELS } from "./waffy";
 
 export const MODEL_STAGE_LABELS: Record<StageId, string> = {
   chat: "Chat Model",
@@ -44,6 +37,15 @@ export const MODEL_STAGE_LABELS: Record<StageId, string> = {
   t3: "Output Model",
   step: "Step Model",
 };
+
+export const MODEL_STAGES = Object.keys(MODEL_STAGE_LABELS) as StageId[];
+
+export function assignStages(provider: ProviderId, model: string) {
+  const entries = MODEL_STAGES.map((stage) => [stage, { provider, model }]);
+  return Object.fromEntries(entries) as Record<StageId, ModelConfig>;
+}
+
+export const DEFAULT_MODELS = assignStages(WAFFY_PROVIDER.id, WAFFY_PROVIDER.model);
 
 const STAGES_REQUIRING_TOOLS: readonly StageId[] = ["chat", "computer", "t1", "t2", "t3"];
 
@@ -63,7 +65,8 @@ export function getStageConfig(
   models: Partial<Record<StageId, ModelConfig>> | undefined,
   stage: StageId
 ): ModelConfig {
-  return models?.[stage] ?? DEFAULT_MODELS[stage];
+  const config = models?.[stage] ?? DEFAULT_MODELS[stage];
+  return config.provider === "waffy" ? WAFFY_MODELS[stage] : config;
 }
 
 function createModel(
@@ -71,6 +74,9 @@ function createModel(
   { settings: { customApi }, apiKeys }: AppSettings
 ): LanguageModel {
   if (config.provider === "browser-ai") return createBrowserAIModel();
+  if (config.provider === "waffy") {
+    return createOpenAI({ name: "waffy", ...waffyInferenceOptions() }).responses(config.model);
+  }
 
   if (config.provider === "custom") {
     const baseURL = customApi.baseUrl.trim();
@@ -148,7 +154,7 @@ export async function loadStageModel(
     await ensureBrowserAIModelReady();
     browserAI = await loadBrowserAIInfo();
   }
-  const catalog = isCloudProvider(provider) ? (await loadModelCatalog()).catalog : undefined;
+  const catalog = await loadModelCatalog([provider]);
   signal?.throwIfAborted();
   const capabilities = getModelCapabilities(config, {
     catalog,
@@ -168,32 +174,12 @@ export async function prepareModelAttachments(
   messages: ModelMessage[],
   abortSignal: AbortSignal
 ): Promise<ModelMessage[]> {
-  if (provider === "custom" || provider === "browser-ai") {
-    const decoder = new TextDecoder();
-    return messages.map((message) => {
-      if (message.role !== "user" || typeof message.content === "string") return message;
-      return {
-        ...message,
-        content: message.content.map((part) => {
-          if (
-            part.type === "file" &&
-            (part.mediaType === "application/json" ||
-              (provider === "browser-ai" && part.mediaType.startsWith("text/"))) &&
-            typeof part.data === "string" &&
-            part.data.startsWith("data:")
-          ) {
-            // Send these attachments as text content for the provider adapter.
-            return { type: "text", text: decoder.decode(base64ToBytes(part.data)) };
-          }
-          return part;
-        }),
-      };
-    });
-  }
-  if (provider !== "xai" || !apiKeys.xai) return messages;
+  // Browser AI and the Responses adapter require text files as text parts.
+  // The custom adapter already decodes text/* and only needs help with JSON.
+  const convertTextFiles = provider === "browser-ai" || provider === "openai" || provider === "waffy";
+  const xaiFiles = provider === "xai" && apiKeys.xai ? createXai({ apiKey: apiKeys.xai }).files() : undefined;
+  if (!convertTextFiles && provider !== "custom" && !xaiFiles) return messages;
 
-  // xAI accepts non-image attachments as file references. Keep uploads short-lived.
-  const files = createXai({ apiKey: apiKeys.xai }).files();
   const prepared: ModelMessage[] = [];
   for (const message of messages) {
     if (message.role !== "user" || typeof message.content === "string") {
@@ -211,14 +197,24 @@ export async function prepareModelAttachments(
         content.push(part);
         continue;
       }
-      const { providerReference } = await files.uploadFile({
-        data: { type: "data", data: stripBase64Prefix(part.data) },
-        filename: part.filename,
-        mediaType: part.mediaType,
-        providerOptions: { xai: { expiresAfter: 3600 } },
-        abortSignal,
-      });
-      content.push({ ...part, data: { type: "reference", reference: providerReference } });
+      if (xaiFiles) {
+        // xAI requires a file reference for non-image uploads.
+        const { providerReference } = await xaiFiles.uploadFile({
+          data: { type: "data", data: stripBase64Prefix(part.data) },
+          filename: part.filename,
+          mediaType: part.mediaType,
+          providerOptions: { xai: { expiresAfter: 3600 } },
+          abortSignal,
+        });
+        content.push({ ...part, data: { type: "reference", reference: providerReference } });
+      } else if (
+        part.mediaType === "application/json" ||
+        (convertTextFiles && part.mediaType.startsWith("text/"))
+      ) {
+        content.push({ type: "text", text: new TextDecoder().decode(base64ToBytes(part.data)) });
+      } else {
+        content.push(part);
+      }
     }
     prepared.push({ ...message, content });
   }
