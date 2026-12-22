@@ -26,6 +26,12 @@ bun run dev
 
 Load the `build/` directory as an unpacked extension in `chrome://extensions/`, then reload the extension after changes.
 
+### Dependency patches
+
+`bun install` runs `patch-package` from the repository root. The patches in `patches/` disable the unused MediaPipe embedding loader in `@browser-ai/core` and remove the ONNX CDN fallback in `@huggingface/transformers`. Waffy uses the ONNX runtime and embedding model packaged with the extension.
+
+When upgrading either pinned package, review its patch, rebuild with `bun run build`, and scan the release ZIP with `bunx mv3-remote-code-check "<path-to-zip>"`. Check each match in context because the scanner also flags links in license text and documentation.
+
 ## Pull request guidelines
 
 1. Fork the repository and create a branch from `main`.

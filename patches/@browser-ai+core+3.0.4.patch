@@ -1,0 +1,73 @@
+diff --git a/node_modules/@browser-ai/core/dist/index.mjs b/node_modules/@browser-ai/core/dist/index.mjs
+index e809ef3..3dd6c82 100644
+--- a/node_modules/@browser-ai/core/dist/index.mjs
++++ b/node_modules/@browser-ai/core/dist/index.mjs
+@@ -1854,65 +1854,10 @@ var BrowserAIChatLanguageModel = class {
+   }
+ };
+ 
+-// src/embedding/browser-ai-embedding-model.ts
+-import { TextEmbedder } from "@mediapipe/tasks-text";
++// Waffy uses the packaged ONNX embedding model. MediaPipe loads remote code.
+ var BrowserAIEmbeddingModel = class {
+-  constructor(settings = {}) {
+-    this.specificationVersion = "v4";
+-    this.provider = "google-mediapipe";
+-    this.modelId = "embedding";
+-    this.supportsParallelCalls = true;
+-    this.maxEmbeddingsPerCall = void 0;
+-    this.settings = {
+-      wasmLoaderPath: "https://pub-ddcfe353995744e89b8002f16bf98575.r2.dev/text_wasm_internal.js",
+-      wasmBinaryPath: "https://pub-ddcfe353995744e89b8002f16bf98575.r2.dev/text_wasm_internal.wasm",
+-      modelAssetPath: "https://pub-ddcfe353995744e89b8002f16bf98575.r2.dev/universal_sentence_encoder.tflite",
+-      l2Normalize: false,
+-      quantize: false
+-    };
+-    this.getTextEmbedder = async () => {
+-      return TextEmbedder.createFromOptions(
+-        {
+-          wasmBinaryPath: this.settings.wasmBinaryPath,
+-          wasmLoaderPath: this.settings.wasmLoaderPath
+-        },
+-        {
+-          baseOptions: {
+-            modelAssetBuffer: await this.modelAssetBuffer,
+-            delegate: this.settings.delegate
+-          },
+-          l2Normalize: this.settings.l2Normalize,
+-          quantize: this.settings.quantize
+-        }
+-      );
+-    };
+-    this.doEmbed = async (options) => {
+-      if (options.abortSignal?.aborted) {
+-        throw new Error("Operation was aborted");
+-      }
+-      const embedder = await this.textEmbedder;
+-      const embeddings = options.values.map((text) => {
+-        const embedderResult = embedder.embed(text);
+-        const [embedding] = embedderResult.embeddings;
+-        return embedding?.floatEmbedding ?? [];
+-      });
+-      return {
+-        embeddings,
+-        providerMetadata: {
+-          mediapipe: {
+-            model: "universal_sentence_encoder",
+-            provider: "google-mediapipe",
+-            processed_texts: options.values.length
+-          }
+-        },
+-        warnings: []
+-      };
+-    };
+-    this.settings = { ...this.settings, ...settings };
+-    this.modelAssetBuffer = fetch(this.settings.modelAssetPath).then(
+-      (response) => response.body.getReader()
+-    );
+-    this.textEmbedder = this.getTextEmbedder();
++  constructor() {
++    throw new NoSuchModelError({ modelId: "embedding", modelType: "embeddingModel" });
+   }
+ };
+ 
