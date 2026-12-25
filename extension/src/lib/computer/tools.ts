@@ -50,12 +50,19 @@ export const COMPUTER_TOOLS = {
     inputSchema: z.object({}),
   }),
   readJob: tool({
-    description:
-      "Read output, status and exit code. Resume at output.nextOffset. Use waitMs to wait for changes.",
+    description: "Read output, status and exit code. Resume at output.nextOffset.",
     inputSchema: z.object({
       id: jobId,
       offset: z.number().int().nonnegative().optional(),
-      waitMs: z.number().int().min(0).max(5_000).optional(),
+      waitMs: z
+        .number()
+        .int()
+        .min(0)
+        .max(5_000)
+        .optional()
+        .describe(
+          "Wait up to this many milliseconds for changes, e.g. 1000 for quick jobs or 5000 for builds. Does not stop the job."
+        ),
     }),
   }),
   writeJob: tool({
