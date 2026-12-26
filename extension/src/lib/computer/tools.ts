@@ -12,13 +12,15 @@ import {
   previewPath,
   type ComputerCommand,
   type ComputerCommandTarget,
+  type ComputerJob,
   type GuestRequest,
+  type ReadJob,
   type RunCommand,
 } from "./protocol";
 import { errorMessage, toolError } from "@/lib/errors";
 import type { BrowserToolResult, ToolHandlers } from "@/lib/llm/tools/handlers/common";
 
-const jobId = z.uuid().describe("Job ID from runCommand or listJobs.");
+const jobId = z.uuid().describe("Job UUID returned by runCommand.");
 const guestPage = z.object({
   port: z.number().int().min(1).max(65_535),
   path: z.string().max(4_096).describe("HTTP path including any query, e.g. / or /docs?page=2."),
@@ -36,24 +38,32 @@ export const COMPUTER_TOOLS = {
   }),
   runCommand: tool({
     description:
-      "Start a fresh shell job in the guest home, booting if needed. Returns a job ID for readJob.",
+      "Run a fresh shell job in the guest home. Waits up to 5 seconds for output and exit status. If still running, use the returned ID with readJob.",
     inputSchema: z.object({
       command: z.string().min(1).max(60_000).describe("Guest /bin/sh script."),
+      background: z
+        .boolean()
+        .optional()
+        .describe("Return the job ID immediately. Use for independent work running in background."),
       keepStdinOpen: z
         .boolean()
         .optional()
-        .describe("Enable writeJob for interactive input."),
+        .describe("Return immediately and keep stdin open for interactive input via writeJob."),
     }),
   }),
-  listJobs: tool({
-    description: "Find IDs and states of recent or active jobs.",
-    inputSchema: z.object({}),
-  }),
   readJob: tool({
-    description: "Read output, status and exit code. Resume at output.nextOffset.",
+    description:
+      "Read output, phase and exit code. For builds and installs, pass only the job ID. Waits increase automatically and end early on exit.",
     inputSchema: z.object({
       id: jobId,
-      offset: z.number().int().nonnegative().optional(),
+      offset: z
+        .number()
+        .int()
+        .nonnegative()
+        .optional()
+        .describe(
+          "Omit to resume this turn. For earlier output, start at 0 and continue at output.nextOffset."
+        ),
       waitMs: z
         .number()
         .int()
@@ -61,27 +71,25 @@ export const COMPUTER_TOOLS = {
         .max(5_000)
         .optional()
         .describe(
-          "Wait up to this many milliseconds for changes, e.g. 1000 for quick jobs or 5000 for builds. Does not stop the job."
+          "Interactive reads return immediately unless you request a wait of 1–5000 ms. Use 0 to read any job now. This only limits the wait for output."
         ),
     }),
   }),
   writeJob: tool({
     description:
-      "Write to a job with open stdin. Newline submits a line. eof sends Ctrl+D.",
+      "Write to a running job started with keepStdinOpen. Include a newline to submit a line.",
     inputSchema: z.object({
       id: jobId,
       data: z.string().max(16_384).optional(),
-      eof: z.boolean().optional(),
+      eof: z.boolean().optional().describe("Send Ctrl+D after writing any supplied data."),
     }),
   }),
   signalJob: tool({
-    description:
-      "Cancel a queued job or signal a running job. Verify exit with readJob.",
+    description: "Cancel a queued job or signal a running job. Verify exit with readJob.",
     inputSchema: z.object({ id: jobId, signal: z.enum(["SIGINT", "SIGTERM", "SIGKILL"]) }),
   }),
   readConsole: tool({
-    description:
-      "Read shared console output. Resume at nextOffset.",
+    description: "Read shared terminal output. Pass nextOffset as offset to resume.",
     inputSchema: z.object({
       offset: z.number().int().nonnegative().optional(),
       waitMs: z
@@ -90,17 +98,17 @@ export const COMPUTER_TOOLS = {
         .min(0)
         .max(5_000)
         .optional()
-        .describe("Wait for output while in control."),
+        .describe("Maximum wait in milliseconds for new output while in control."),
     }),
   }),
   controlConsole: tool({
     description:
-      "Take or release the shared shell. Taking control boots if needed, pauses user input and returns recent output.",
+      "Take or release the shared terminal. Taking control boots the guest if needed, pauses user input and returns recent output.",
     inputSchema: z.object({ action: z.enum(["take", "release"]) }),
   }),
   writeConsole: tool({
     description:
-      "Type in the shared shell after taking control. Include a newline to submit.",
+      "Type in the shared terminal after taking control. Include a newline to submit.",
     inputSchema: z.object({ text: z.string().min(1).max(16_384) }),
   }),
   openConsole: tool({
@@ -116,18 +124,18 @@ export const COMPUTER_TOOLS = {
     inputSchema: guestPage,
   }),
   fetchLocal: tool({
-    description: "Check a guest HTTP server. Returns status, previewUrl and available text.",
+    description:
+      "Check a guest HTTP server without opening a tab. Returns status, previewUrl and available text.",
     inputSchema: guestPage,
   }),
   shareFiles: tool({
-    description:
-      "Download requested guest files in Chrome. Check per-file errors.",
+    description: "Download requested guest files in Chrome. Check each file for errors.",
     inputSchema: z.object({
       paths: z
         .array(z.string().startsWith("/").max(maxExportPathLength))
         .min(1)
         .max(32)
-        .describe("Absolute guest file paths."),
+        .describe("Absolute file paths inside the guest."),
     }),
   }),
 };
@@ -138,6 +146,7 @@ export interface ComputerCommandTracker {
 }
 
 export function createComputerToolSession(signal: AbortSignal, tracker?: ComputerCommandTracker) {
+  const offsets = new Map<string, number>();
   let connection: Promise<ComputerConnection> | undefined;
   let closed = false;
   function close() {
@@ -182,7 +191,26 @@ export function createComputerToolSession(signal: AbortSignal, tracker?: Compute
     return (input: Args) => execute(() => request({ ...input, type } as ComputerCommand));
   }
 
-  function runCommand(input: RunCommand) {
+  function jobStatus({ id, phase, exitCode, signal, error }: ComputerJob) {
+    return { id, phase, exitCode, signal, error };
+  }
+
+  async function readJob({ id, offset, waitMs }: ReadJob) {
+    const cursor = offsets.get(id);
+    // Reading earlier output should neither wait for the job nor rewind automatic reads.
+    const replay = offset !== undefined && cursor !== undefined && offset < cursor;
+    const { job, output } = await request({
+      type: "computer-read",
+      id,
+      offset,
+      cursor,
+      waitMs: replay ? 0 : waitMs,
+    });
+    offsets.set(id, Math.max(offsets.get(id) ?? 0, output.nextOffset));
+    return { ...jobStatus(job), output };
+  }
+
+  function runCommand({ background, ...input }: RunCommand & { background?: boolean }) {
     return execute(async () => {
       const job = await request({ ...input, type: "computer-run", target: tracker?.target }).catch(
         (error) => {
@@ -200,7 +228,16 @@ export function createComputerToolSession(signal: AbortSignal, tracker?: Compute
         }
       );
       tracker?.onCommand(createComputerCommandLog(input.command, job));
-      return job;
+      if (background || input.keepStdinOpen) return jobStatus(job);
+
+      // Keep the command visible while waiting locally, without a model turn just to read it.
+      try {
+        return await readJob({ id: job.id });
+      } catch (error) {
+        signal.throwIfAborted();
+        // The launch succeeded. Preserve the ID so the agent can recover without rerunning it.
+        return { id: job.id, readError: errorMessage(error) };
+      }
     });
   }
 
@@ -236,8 +273,7 @@ export function createComputerToolSession(signal: AbortSignal, tracker?: Compute
       status: vmTool("computer-status"),
       power: vmTool("power"),
       runCommand,
-      listJobs: vmTool("computer-jobs"),
-      readJob: vmTool("computer-read"),
+      readJob: (input: ReadJob) => execute(() => readJob(input)),
       writeJob: vmTool("computer-input"),
       signalJob: vmTool("computer-signal"),
       readConsole: vmTool("computer-console-read"),

@@ -65,6 +65,8 @@ export interface JobOutput {
 export interface ReadJob {
   id: string;
   offset?: number;
+  /** The session supplies this position for incremental reads without an explicit offset. */
+  cursor?: number;
   waitMs?: number;
 }
 
@@ -118,7 +120,6 @@ interface Commands {
   "preview-fetch": [GuestRequest, GuestResponse];
   "computer-status": [object, ComputerStatus];
   "computer-run": [RunCommand & { target?: ComputerCommandTarget }, ComputerJob];
-  "computer-jobs": [object, ComputerJob[]];
   "computer-read": [ReadJob, JobResult];
   "computer-input": [{ id: string; data?: string; eof?: boolean }, void];
   "computer-signal": [{ id: string; signal: JobSignal }, ComputerJob];
