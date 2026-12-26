@@ -248,6 +248,19 @@ export async function* streamResponse({
       if (finalStep.finishReason === "content-filter")
         throw new Error("The provider stopped the response with its content filter.");
 
+      if (automation && currentReasoning) {
+        const label = await generateStepLabel(
+          previousReasoning,
+          currentReasoning,
+          settings,
+          abortSignal
+        ).catch(() => undefined);
+        abortSignal.throwIfAborted();
+        previousReasoning = currentReasoning;
+        if (label) yield { type: "execution.step", label };
+      }
+      abortSignal.throwIfAborted();
+
       // The SDK handles tools with an execute function. Dispatch the remaining valid calls here.
       const pendingCalls = finalStep.toolCalls.filter(
         (call) =>
@@ -261,25 +274,6 @@ export async function* streamResponse({
         yield { type: "response.completed", finalText: finalStep.text };
         return;
       }
-
-      if (automation && currentReasoning) {
-        const browserCalls = pendingCalls.filter(({ toolName }) =>
-          Object.hasOwn(builtInTools, toolName)
-        );
-        if (browserCalls.length) {
-          const label = await generateStepLabel(
-            previousReasoning,
-            currentReasoning,
-            browserCalls,
-            settings,
-            abortSignal
-          ).catch(() => undefined);
-          abortSignal.throwIfAborted();
-          previousReasoning = currentReasoning;
-          if (label) yield { type: "execution.step", label };
-        }
-      }
-      abortSignal.throwIfAborted();
 
       if (mcp?.tools) mcp.rememberDiscoveredTools(await result.toolResults);
       transcript.push(...(await result.responseMessages));

@@ -19,7 +19,7 @@ Choose **Sign in to Waffy** to continue with Google or Microsoft, or **Configure
 
 ### Web page summaries and AI chat
 
-Each new conversation starts in Chat. Use `/computer`, `/automate`, or `/chat` with your message to switch modes. Waffy remembers the last mode in that conversation, including when you reopen it from history.
+Each new conversation starts in Chat. When a task needs Computer or Browser Automation, Chat suggests how to switch. Use `/computer`, `/automate`, or `/chat` with your message to switch modes. Waffy remembers the last mode in that conversation, including when you reopen it from history.
 
 - Ask questions about the current page or right-click it and choose **Summarize this page**. Waffy can read page text and look at screenshots for visual context.
 - Type `@` in chat to include another open tab or choose **Capture area** on Waffy’s in-page toolbar to attach part of the page as a screenshot.
@@ -135,7 +135,7 @@ The build writes the unpacked extension to `build/` and a `<name>-<version>.zip`
 
 The first build downloads the pinned Debian image, verifies its SHA-256 hash, and caches it in `extension/.cache/unkernel/`. Webpack includes the Debian image, the Unkernel WebAssembly kernel, and the SDK and its workers in both outputs. The installed extension boots from those packaged files.
 
-The first build also downloads the pinned `all-MiniLM-L6-v2` files, verifies their SHA-256 hashes, and caches them in `extension/.cache/memory-model/`. Both outputs include the model and tokenizer for offline memory embeddings.
+The first build also downloads the pinned `all-MiniLM-L6-v2` files, verifies their SHA-256 hashes, and caches them in `extension/.cache/memory-model/`. Both outputs include the model, tokenizer, and ONNX runtime for offline embeddings.
 
 ### Configure Waffy sign-in for your build
 
@@ -178,7 +178,8 @@ extension/
     lib/
       llm/                 Model providers, prompts, tools, and streaming
       computer/            Computer mode, guest runtime, and tools
-      memory/              On-device embeddings and saved facts
+      embeddings/          Shared local embedding model and runtime
+      memory/              Saved facts and recall
       skills/              SKILL.md parsing and storage
       mcp/                 MCP connections and tool calls
       background/          Tabs, search, page capture, automation, context menu

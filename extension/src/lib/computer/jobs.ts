@@ -1,9 +1,13 @@
 import { errorMessage } from "@/lib/errors";
 import type { Pty, PtySize, WorkerKernel } from "unkernel/web";
-import { type ComputerJob, type JobSignal, type ReadJob, type RunCommand } from "./protocol";
-import { TerminalOutput, waitForOutputChange } from "./terminal-output";
+import type { ComputerJob, JobResult, JobSignal, ReadJob, RunCommand } from "./protocol";
+import { TerminalOutput, waitForChange } from "./terminal-output";
 
 const retainedJobs = 32;
+const initialWaitMs = 5_000;
+const maxWaitMs = 60_000;
+// Allow the quiet 10s, 20s and 40s checks to share one request, below the 120s RPC timeout.
+const readBudgetMs = 70_000;
 
 interface Job {
   status: ComputerJob;
@@ -13,6 +17,8 @@ interface Job {
   size: PtySize;
   output: TerminalOutput;
   changed: Set<() => void>;
+  finished: Set<() => void>;
+  nextWaitMs: number;
 }
 
 function active({ status }: Job) {
@@ -40,26 +46,51 @@ export class ComputerJobs {
       size: { cols: 100, rows: 32 },
       output: new TerminalOutput(),
       changed: new Set(),
+      finished: new Set(),
+      nextWaitMs: initialWaitMs,
     };
     this.#jobs.set(status.id, job);
     void this.#run(job, options.command, boot);
     return status;
   }
 
-  list() {
-    return [...this.#jobs.values()].reverse().map(({ status }) => status);
+  async readForAgent({ id, offset, cursor = 0, waitMs }: ReadJob, signal: AbortSignal) {
+    const job = this.#get(id);
+    signal.throwIfAborted();
+    const start = offset ?? cursor;
+    if (job.keepStdinOpen || waitMs === 0) {
+      if (waitMs && active(job) && job.output.availableThrough <= start) {
+        await waitForChange(job.changed, Math.min(waitMs, 5_000), signal);
+      }
+      return { job: job.status, output: job.output.read(start) };
+    }
+
+    // Return the first result promptly. On follow-up reads, skip empty progress
+    // reports. Only job completion can wake a wait before its deadline.
+    let remaining = job.nextWaitMs === initialWaitMs ? initialWaitMs : readBudgetMs;
+    while (active(job) && job.nextWaitMs <= remaining) {
+      const delay = job.nextWaitMs;
+      await waitForChange(job.finished, delay, signal);
+      remaining -= delay;
+      job.nextWaitMs = Math.min(delay * 2, maxWaitMs);
+      if (job.output.availableThrough > start) break;
+    }
+    // Show the end of a large build log first. Explicit offsets still page through it.
+    const output =
+      offset === undefined ? job.output.recent({ since: cursor }) : job.output.read(offset);
+    return { job: job.status, output };
   }
 
-  async read({ id, offset, waitMs = 0 }: ReadJob) {
-    const job = this.#get(id);
-    const result = () => ({
-      job: job.status,
-      output: job.output.read(offset),
-    });
-    const current = result();
-    if (!waitMs || !active(job) || current.output.text) return current;
-    await waitForOutputChange(job.changed, waitMs);
-    return result();
+  async readForLog(previous: JobResult, limit: number): Promise<JobResult> {
+    const job = this.#get(previous.job.id);
+    if (
+      active(job) &&
+      job.status.phase === previous.job.phase &&
+      job.output.availableThrough === previous.output.nextOffset
+    ) {
+      await waitForChange(job.changed);
+    }
+    return { job: job.status, output: job.output.recent({ limit }) };
   }
 
   async write(id: string, data?: string, eof?: boolean) {
@@ -123,6 +154,7 @@ export class ComputerJobs {
     job.status = { ...job.status, ...patch };
     this.#completed.push(job.status.id);
     if (this.#completed.length > retainedJobs) this.#jobs.delete(this.#completed.shift()!);
+    for (const notify of job.finished) notify();
     this.#notify(job);
   }
 

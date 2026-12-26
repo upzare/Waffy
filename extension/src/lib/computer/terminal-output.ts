@@ -11,6 +11,10 @@ export class TerminalOutput {
     return this.#text;
   }
 
+  get availableThrough() {
+    return this.#offset + this.#text.length;
+  }
+
   append(text: string) {
     this.#text += text;
     const overflow = this.#text.length - retainedOutput;
@@ -21,7 +25,7 @@ export class TerminalOutput {
   }
 
   read(offset = 0): JobOutput {
-    const availableThrough = this.#offset + this.#text.length;
+    const availableThrough = this.availableThrough;
     const start = Math.max(this.#offset, Math.min(offset, availableThrough));
     const text = this.#text.slice(start - this.#offset, start - this.#offset + readSize);
     return {
@@ -32,19 +36,29 @@ export class TerminalOutput {
     };
   }
 
-  recent() {
-    return this.read(this.#offset + Math.max(0, this.#text.length - readSize));
+  recent({ since = 0, limit = readSize } = {}): JobOutput {
+    const start = Math.max(since, this.#offset, this.availableThrough - limit);
+    return {
+      text: this.#text.slice(start - this.#offset),
+      nextOffset: this.availableThrough,
+      availableThrough: this.availableThrough,
+      truncated: start > since,
+    };
   }
 }
 
-export function waitForOutputChange(listeners: Set<() => void>, waitMs: number) {
-  return new Promise<void>((resolve) => {
-    const timer = setTimeout(finish, Math.min(waitMs, 5_000));
+export function waitForChange(listeners: Set<() => void>, waitMs?: number, signal?: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    signal?.throwIfAborted();
+    const timer = waitMs === undefined ? undefined : setTimeout(finish, waitMs);
     function finish() {
       clearTimeout(timer);
       listeners.delete(finish);
-      resolve();
+      signal?.removeEventListener("abort", finish);
+      if (signal?.aborted) reject(signal.reason);
+      else resolve();
     }
     listeners.add(finish);
+    signal?.addEventListener("abort", finish, { once: true });
   });
 }

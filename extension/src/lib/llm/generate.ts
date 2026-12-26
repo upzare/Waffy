@@ -111,14 +111,9 @@ export async function generateWritingText(
 export async function generateStepLabel(
   previousReasoning: string,
   currentReasoning: string,
-  toolCalls: readonly { toolName: string; input: unknown }[],
   appSettings: AppSettings,
   abortSignal?: AbortSignal
 ): Promise<string> {
-  const actions = toolCalls.map(({ toolName, input }) => ({
-    name: toolName,
-    arguments: input ?? {},
-  }));
-  const promptContent = `**PREVIOUS REASONING:**\n ${previousReasoning}\n\n**CURRENT REASONING:**\n ${currentReasoning}\n\n**CURRENT TOOL CALL:**\n ${JSON.stringify(actions)}`;
-  return generateStageText("step", "step", promptContent, appSettings, abortSignal);
+  const prompt = JSON.stringify({ previousReasoning, currentReasoning });
+  return generateStageText("step", "step", prompt, appSettings, abortSignal);
 }

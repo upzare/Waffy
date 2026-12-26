@@ -30,7 +30,7 @@ import { sharedFolderFs, unmountSharedFolder } from "./shared-folder";
 import { ComputerJobs } from "./jobs";
 import { bootComputer } from "./kernel";
 import { ComputerStorage } from "./storage";
-import { TerminalOutput, waitForOutputChange } from "./terminal-output";
+import { TerminalOutput, waitForChange } from "./terminal-output";
 
 export type ViewRole =
   "settings" | "setup" | "agent" | "command-output" | "console" | "display" | "preview";
@@ -460,10 +460,8 @@ export class ComputerRuntime {
         return this.#publicStatus();
       case "power":
         return this.#power(command.action);
-      case "computer-jobs":
-        return this.#jobs.list();
       case "computer-read":
-        return this.#jobs.read(command);
+        return this.#jobs.readForAgent(command, client.signal);
       case "computer-input":
         return this.#jobs.write(command.id, command.data, command.eof);
       case "computer-signal":
@@ -487,7 +485,7 @@ export class ComputerRuntime {
               if (!count) return;
               return followComputerCommand(
                 initial,
-                (options) => this.#jobs.read(options),
+                (previous, limit) => this.#jobs.readForLog(previous, limit),
                 (log) => saveComputerCommandLog(target, log)
               );
             })
@@ -577,7 +575,7 @@ export class ComputerRuntime {
     this.#checkConsoleAccess(client);
     const page = offset === undefined ? this.#terminal.recent() : this.#terminal.read(offset);
     if (!waitMs || page.text || this.#consoleOwner !== client) return page;
-    await waitForOutputChange(this.#consoleChanged, waitMs);
+    await waitForChange(this.#consoleChanged, Math.min(waitMs, 5_000));
     this.#requireConsoleOwner(client);
     return this.#terminal.read(page.nextOffset);
   }

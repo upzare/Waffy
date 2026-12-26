@@ -1,6 +1,6 @@
 import { errorMessage } from "@/lib/errors";
-import { equalJson, sleep } from "@/lib/utils";
-import type { ComputerJob, JobOutput, JobResult, ReadJob } from "./protocol";
+import { sleep } from "@/lib/utils";
+import type { ComputerJob, JobResult } from "./protocol";
 
 const savedOutputLimit = 32_000;
 
@@ -38,43 +38,26 @@ export function shouldFollowComputerCommand(command: ComputerCommandLog) {
   );
 }
 
-function appendOutput(previous: JobOutput, page: JobOutput): JobOutput {
-  const text = (page.truncated ? "" : previous.text) + page.text;
-  return {
-    ...page,
-    text: text.slice(-savedOutputLimit),
-    truncated: previous.truncated || page.truncated || text.length > savedOutputLimit,
-  };
-}
-
 export async function followComputerCommand(
   initial: ComputerCommandLog,
-  read: (options: ReadJob) => Promise<JobResult>,
+  read: (previous: JobResult, limit: number) => Promise<JobResult>,
   save: (command: ComputerCommandLog) => Promise<number>
 ) {
   let current = initial;
   while (shouldFollowComputerCommand(current)) {
-    const started = performance.now();
-    let page: JobResult;
+    let snapshot: JobResult;
     try {
-      page = await read({
-        id: current.job.id,
-        offset: current.output.nextOffset,
-        waitMs: 1_000,
-      });
+      snapshot = await read(current, savedOutputLimit);
     } catch (error) {
       await save({ ...current, captureError: errorMessage(error) });
       return;
     }
-    const next = {
-      ...current,
-      job: { ...page.job, command: current.job.command },
-      output: appendOutput(current.output, page.output),
+    current = {
+      job: { ...snapshot.job, command: initial.job.command },
+      output: snapshot.output,
     };
-    if (!equalJson(current, next)) {
-      if (!(await save(next))) return;
-      current = next;
-    }
+    const started = performance.now();
+    if (!(await save(current))) return;
     const wait = 250 - (performance.now() - started);
     if (wait > 0 && shouldFollowComputerCommand(current)) await sleep(wait);
   }

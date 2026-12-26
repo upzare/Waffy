@@ -28,8 +28,6 @@ export function getToolActivityLabel(toolName: string): string {
       return "Opening the display...";
     case "openPreview":
       return "Opening the preview...";
-    case "listJobs":
-      return "Listing computer jobs...";
     case "writeJob":
     case "writeConsole":
       return "Sending terminal input...";

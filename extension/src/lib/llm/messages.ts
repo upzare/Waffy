@@ -62,9 +62,9 @@ function assistantHistory(text: Message["content"]["text"]): string {
   const output = text?.output;
   // Readable reasoning travels as assistant text so history also works after switching providers.
   return [
-    response && `MODEL_RESPONSE:\n${response}`,
-    reasoning && `MODEL_REASONING:\n${reasoning}`,
-    output && `TASK_OUTPUT:\n${output}`,
+    response && `<|MODEL_RESPONSE|>\n${response}`,
+    reasoning && `<|MODEL_REASONING|>\n${reasoning}`,
+    output && `<|TASK_OUTPUT|>\n${output}`,
   ]
     .filter(Boolean)
     .join("\n\n");
