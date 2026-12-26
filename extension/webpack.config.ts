@@ -12,7 +12,7 @@ import ZipPlugin from "zip-webpack-plugin";
 import LicensePlugin from "webpack-license-plugin";
 import ReactRefreshTypeScript from "react-refresh-typescript";
 import { defineReactCompilerLoaderOption, reactCompilerLoader } from "react-compiler-webpack";
-import { prepareMemoryModelAssets } from "./build-tools/memory-model-assets.ts";
+import { prepareEmbeddingModelAssets } from "./build-tools/embedding-model-assets.ts";
 import { prepareUnkernelAssets } from "./build-tools/unkernel-assets.ts";
 
 const EXTENSION_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -20,11 +20,6 @@ const ROOT_DIR = path.resolve(EXTENSION_DIR, "..");
 const SRC_DIR = path.join(EXTENSION_DIR, "src");
 const PANEL_DIR = path.join(SRC_DIR, "panel");
 const COMPUTER_PAGES = ["vm-host", "console", "commands", "display", "preview"];
-const ONNX_DIST = path.dirname(fileURLToPath(import.meta.resolve("onnxruntime-web")));
-const ONNX_WASM_FILES = [
-  "ort-wasm-simd-threaded.asyncify.mjs",
-  "ort-wasm-simd-threaded.asyncify.wasm",
-];
 
 const MANIFEST = JSON.parse(
   fs.readFileSync(path.join(EXTENSION_DIR, "public", "manifest.json"), "utf8")
@@ -149,6 +144,8 @@ const config: webpack.Configuration = {
   },
   resolve: {
     alias: alias,
+    // The embedding assets already include the local WASM runtime.
+    conditionNames: ["onnxruntime-web-use-extern-wasm", "..."],
     extensions: fileExtensions
       .map((extension) => "." + extension)
       .concat([".js", ".jsx", ".ts", ".tsx", ".css"]),
@@ -246,8 +243,8 @@ if (process.env.NODE_ENV === "development") {
 }
 
 export default async function configure(): Promise<webpack.Configuration> {
-  const [memoryModelAssets, unkernelAssets] = await Promise.all([
-    prepareMemoryModelAssets(),
+  const [embeddingAssets, unkernelAssets] = await Promise.all([
+    prepareEmbeddingModelAssets(),
     prepareUnkernelAssets(),
   ]);
 
@@ -263,11 +260,7 @@ export default async function configure(): Promise<webpack.Configuration> {
             globOptions: { ignore: ["**/.DS_Store"] },
           },
           { from: path.resolve(ROOT_DIR, "LICENSE"), to: "LICENSE", toType: "file" },
-          ...ONNX_WASM_FILES.map((file) => ({
-            from: path.join(ONNX_DIST, file),
-            to: `ort/${file}`,
-          })),
-          ...[...memoryModelAssets, ...unkernelAssets].map((asset) => ({
+          ...[...embeddingAssets, ...unkernelAssets].map((asset) => ({
             ...asset,
             toType: "file" as const,
           })),

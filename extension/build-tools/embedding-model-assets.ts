@@ -1,6 +1,8 @@
 import { mkdir, rename, rm } from "node:fs/promises";
-import assets from "../src/lib/memory/model-assets.json";
+import { basename } from "node:path";
+import assets from "../src/lib/embeddings/model-assets.json";
 
+// Keep existing builds' verified MiniLM downloads.
 const cache = new URL(`../.cache/memory-model/${assets.revision}/`, import.meta.url);
 const source = `https://huggingface.co/${assets.id}/resolve/${assets.revision}/`;
 
@@ -37,11 +39,16 @@ async function prepareModelFile(file: string, sha256: string): Promise<string> {
   }
 }
 
-export async function prepareMemoryModelAssets(): Promise<{ from: string; to: string }[]> {
-  return Promise.all(
+export async function prepareEmbeddingModelAssets() {
+  const files = await Promise.all(
     Object.entries(assets.files).map(async ([file, sha256]) => ({
       from: await prepareModelFile(file, sha256),
       to: `${assets.directory}${assets.id}/${file}`,
     }))
   );
+  for (const to of Object.values(assets.runtime)) {
+    const from = Bun.fileURLToPath(import.meta.resolve(`onnxruntime-web/${basename(to)}`));
+    files.push({ from, to });
+  }
+  return files;
 }

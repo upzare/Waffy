@@ -1,6 +1,10 @@
 {
   "id": "Xenova/all-MiniLM-L6-v2",
   "directory": "models/",
+  "runtime": {
+    "mjs": "ort/ort-wasm-simd-threaded.asyncify.mjs",
+    "wasm": "ort/ort-wasm-simd-threaded.asyncify.wasm"
+  },
   "revision": "751bff37182d3f1213fa05d7196b954e230abad9",
   "files": {
     "config.json": "7135149f7cffa1a573466c6e4d8423ed73b62fd2332c575bf738a0d033f70df7",

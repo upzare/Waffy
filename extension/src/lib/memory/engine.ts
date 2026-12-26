@@ -1,4 +1,4 @@
-import { embedText } from "./embedding";
+import { embedText } from "@/lib/embeddings";
 import { insertMemory, runMemoryTransaction, searchMemories, updateMemory } from "./storage";
 
 const DEDUPE_SCORE = 0.7;
