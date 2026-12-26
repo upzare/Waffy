@@ -22,27 +22,51 @@ const STYLES = `
     position: absolute;
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 7px;
     max-width: calc(100vw - 16px);
-    padding: 6px 11px;
+    padding: 6px 13px;
     overflow: hidden;
-    border: 1px solid #414741;
-    border-radius: 8px;
-    background: #151815;
+    border: 1px solid #444;
+    border-radius: 7px;
+    background: #171717;
     color: #fff;
-    box-shadow: 0 3px 12px #0004;
+    box-shadow: 0 2px 4px #0002, 0 6px 16px #0003;
     font: 600 13px/18px system-ui, sans-serif;
+    transition: background-color 150ms, border-color 150ms;
     pointer-events: auto;
     user-select: none;
     cursor: pointer;
   }
 
-  .logo { display: flex; flex: none; width: 16px; }
+  .logo { display: flex; flex: none; width: 18px; }
   .logo svg { display: block; width: 100%; height: auto; }
   .label { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  button:hover { background: #282e28; }
-  button:focus-visible { outline: 2px solid #86efac; outline-offset: 2px; }
+
+  button:hover:not(:disabled) {
+    background: #262626;
+    border-color: #555;
+  }
+
+  button:focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: 2px;
+    box-shadow: 0 0 0 5px #171717;
+  }
+
   button:disabled { cursor: wait; }
+
+  @media (prefers-reduced-motion: no-preference) {
+    button:hover:not(:disabled) .logo {
+      animation: logo-shake 420ms ease-in-out;
+    }
+  }
+
+  @keyframes logo-shake {
+    20% { transform: rotate(-14deg); }
+    40% { transform: rotate(10deg); }
+    60% { transform: rotate(-6deg); }
+    80% { transform: rotate(3deg); }
+  }
 `;
 
 function readSelection() {
@@ -125,7 +149,7 @@ export function initSelectionOverlay() {
         action: ASK_SELECTION_ACTION,
         text,
       });
-    } catch {}
+    } catch { }
     button.disabled = false;
     if (text !== selectedText) return;
     if (opened) hide();
