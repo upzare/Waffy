@@ -91,6 +91,12 @@ function createModel(
     }
     const { options, error } = parseCustomProviderOptions(customApi.providerOptions);
     if (error !== undefined) throw new Error(error);
+    // Custom defaults are merged by the SDK after the stage's capability check.
+    if (!customApi.model.reasoning) {
+      delete options.reasoningEffort;
+      delete options.reasoning_effort;
+      delete options.reasoning;
+    }
 
     const provider = createOpenAICompatible({
       name: "custom",
